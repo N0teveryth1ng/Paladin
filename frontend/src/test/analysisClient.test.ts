@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiRequestError, analyzeCost, analyzeSecurity, runSimulation } from '../api/client';
+import { ApiRequestError, analyzeCost, analyzeSecurity, runSimulation, sendAssistant } from '../api/client';
+import type { AssistantRequest, SimulationResult } from '../api/types';
 import type { ArchitectureDraft } from '../types/architecture.generated';
 
 const DRAFT = {
@@ -22,7 +23,7 @@ const DRAFT = {
   flags: [],
 } as ArchitectureDraft;
 
-const SIMULATION = {
+const SIMULATION: SimulationResult = {
   ok: false,
   peak_rps: 1000,
   duration_s: 60,
@@ -121,6 +122,56 @@ describe('analysis client', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:8000/api/security');
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ current_architecture: DRAFT });
     expect(result).toEqual(SECURITY);
+  });
+
+  it('posts the live React Flow canvas snapshot with assistant requests', async () => {
+    const canvasGraph = {
+      nodes: [{ id: 'cmp_client', type: 'component', data: { node: { id: 'cmp_client' } } }],
+      edges: [{ id: 'cnx_1', source: 'cmp_client', target: 'cmp_service' }],
+    };
+    const fetchMock = stubFetch({ kind: 'chat', reply: 'OK', operations: [] });
+
+    await sendAssistant({ message: 'Is the database on the canvas?', messages: [], canvas_graph: canvasGraph });
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://127.0.0.1:8000/api/assist');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      message: 'Is the database on the canvas?',
+      messages: [],
+      canvas_graph: canvasGraph,
+    });
+  });
+
+  it('posts the full simulation time series with assistant requests without mutating the caller', async () => {
+    const timeSeries = {
+      tick_seconds: 1,
+      ticks: 2,
+      nodes: [{
+        component_id: 'cmp_1',
+        name: 'Service',
+        load_rps: [1000, 1200],
+        latency_ms: [25, 30],
+        queue_depth: [0, 2],
+      }],
+    };
+    const simulation: SimulationResult = { ...SIMULATION, time_series: timeSeries };
+    const request: AssistantRequest = {
+      message: 'Fix the bottlenecks.',
+      messages: [],
+      simulation,
+    };
+    const fetchMock = stubFetch({ kind: 'chat', reply: 'OK', operations: [] });
+
+    await sendAssistant(request);
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse(String(init?.body))).toEqual({
+      message: 'Fix the bottlenecks.',
+      messages: [],
+      simulation: { ...SIMULATION, time_series: timeSeries },
+    });
+    expect(request.simulation).toBe(simulation);
+    expect(request.simulation?.time_series).toEqual(timeSeries);
   });
 
   it('maps error bodies to ApiRequestError', async () => {

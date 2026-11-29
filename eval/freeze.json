@@ -16,11 +16,11 @@
     }
   },
   "system_prompt_version": "1.1",
-  "system_prompt_sha256": "21A2D1F12A14EC4FFB3139E997F4F3A9D07F425A4156B1B1003870FFBA12D961",
+  "system_prompt_sha256": "647EBD6367ABE5F5C6F2FBACC05F899FB1CB2F40CCA11381560E20FA00B63520",
   "system_prompts": {
     "1.1": {
       "path": "prompts/system/architecture-v1.md",
-      "sha256": "21A2D1F12A14EC4FFB3139E997F4F3A9D07F425A4156B1B1003870FFBA12D961"
+      "sha256": "647EBD6367ABE5F5C6F2FBACC05F899FB1CB2F40CCA11381560E20FA00B63520"
     },
     "1.2": {
       "path": "prompts/system/architecture-v1.2.md",

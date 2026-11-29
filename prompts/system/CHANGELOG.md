@@ -77,7 +77,7 @@ Baseline, before calibration. No revision yet.
 ## 1.1 — 19 November 2026
 
 - Prompt: `prompts/system/architecture-v1.md`
-- SHA-256: `21A2D1F12A14EC4FFB3139E997F4F3A9D07F425A4156B1B1003870FFBA12D961`
+- SHA-256: `647EBD6367ABE5F5C6F2FBACC05F899FB1CB2F40CCA11381560E20FA00B63520`
 - Scratch evidence: `sc_01` and `sc_02` (`json_schema`) were the only
   `json_schema` first attempts that failed validation, and every error was
   assumption coupling: 10 elements in total — `sc_01` had 6 (connections
@@ -95,6 +95,11 @@ Baseline, before calibration. No revision yet.
   sentence in `rationale`. The text states that an element presented as
   fact with no requirement, or an assumption with no stated reason, is
   invalid, and that one form must be chosen for each element.
+- User-directed amendment: the `## Groups` section now requires one stable
+  `grp_*` group per region when a design spans multiple regions, with every
+  region-specific component (databases, replicas, database-write nodes) in that
+  group's `members` and no component `parent_id` field. No domain names or eval
+  ids were added.
 - Before/after scratch result: before — 2/5 `json_schema` first attempts
   invalid, both assumption coupling (10 elements). After — 2026-11-20 retest:
   5/5 `json_schema` first attempts valid, 0 retries, all `finish_reason: stop`;
@@ -103,6 +108,9 @@ Baseline, before calibration. No revision yet.
   appeared. The ling retest could not be evaluated: its first call returned
   HTTP 429 with no usage data, so the reasoning-disabled check was not
   performed and no further ling call was made.
+  User-directed amendment: no new scratch run was requested or performed;
+  the recorded validity result above is unchanged, and the region-group rule
+  is a generic structural clarification checked by the freeze and prompt tests.
 - Pre-registered acceptance rule: v1.1 is kept if the assumption-coupling
   errors drop and no new error kind appears. If it is worse, revert to
   1.0 and report. No further prompt changes without user approval.

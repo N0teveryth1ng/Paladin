@@ -74,36 +74,53 @@ function normalizeGroup(rawIn: Record<string, unknown>, id: string, validCompone
   };
 }
 
+function isTruthyFlag(value: unknown): boolean {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isFinite(value) && value !== 0;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    return normalized !== '' && normalized !== 'false' && normalized !== '0' && normalized !== 'no' && normalized !== 'off';
+  }
+  return Boolean(value);
+}
+
+function failValidation(message: string, details: Record<string, unknown> = {}): never {
+  console.log(`[Refactorer] VALIDATION FAILED: ${message} ${JSON.stringify(details)}`);
+  console.error('[Refactorer] patch validation failed:', message, details);
+  throw new Error(message);
+}
+
 function validateDraft(draft: ArchitectureDraft): void {
-  if (!draft || typeof draft !== 'object') throw new Error('Invalid draft');
-  if (!Array.isArray(draft.components)) throw new Error('Invalid components');
+  if (!draft || typeof draft !== 'object') failValidation('Invalid draft');
+  if (!Array.isArray(draft.components)) failValidation('Invalid components');
   const ids = new Set<string>();
   for (const c of draft.components) {
-    if (!c || typeof c.id !== 'string' || !c.id) throw new Error('Invalid component id');
-    if (ids.has(c.id)) throw new Error(`Duplicate component id: ${c.id}`);
+    if (!c || typeof c.id !== 'string' || !c.id) failValidation('Invalid component id');
+    if (ids.has(c.id)) failValidation(`Duplicate component id: ${c.id}`, { field: 'component.id', value: c.id });
     ids.add(c.id);
-    if (typeof c.name !== 'string' || !c.name.trim()) throw new Error(`Invalid component name: ${c.id}`);
-    if (!COMPONENT_TYPES.has(c.type)) throw new Error(`Invalid component type: ${c.id}`);
-    if (!Array.isArray(c.requirement_refs) || c.requirement_refs.length === 0) throw new Error(`Missing requirement_refs: ${c.id}`);
+    if (typeof c.name !== 'string' || !c.name.trim()) failValidation(`Invalid component name: ${c.id}`, { field: 'component.name', componentId: c.id });
+    if (!COMPONENT_TYPES.has(c.type)) failValidation(`Invalid component type: ${c.id}`, { field: 'component.type', componentId: c.id, value: c.type });
+    if (!Array.isArray(c.requirement_refs) || c.requirement_refs.length === 0) failValidation(`Missing requirement_refs: ${c.id}`, { field: 'component.requirement_refs', componentId: c.id });
   }
   const connIds = new Set<string>();
   for (const c of draft.connections ?? []) {
-    if (!c || typeof c.id !== 'string' || !c.id) throw new Error('Invalid connection id');
-    if (connIds.has(c.id) || ids.has(c.id)) throw new Error(`Duplicate id: ${c.id}`);
+    if (!c || typeof c.id !== 'string' || !c.id) failValidation('Invalid connection id');
+    if (connIds.has(c.id) || ids.has(c.id)) failValidation(`Duplicate id: ${c.id}`, { field: 'connection.id', value: c.id });
     connIds.add(c.id);
-    if (!ids.has(c.from) || !ids.has(c.to)) throw new Error(`Invalid connection endpoints: ${c.id}`);
-    if (!CONNECTION_TYPES.has(c.type)) throw new Error(`Invalid connection type: ${c.id}`);
-    if (typeof c.label !== 'string') throw new Error(`Invalid connection label: ${c.id}`);
-    if (!Array.isArray(c.requirement_refs) || c.requirement_refs.length === 0) throw new Error(`Missing requirement_refs: ${c.id}`);
+    if (!ids.has(c.from)) failValidation(`Invalid connection source ID: ${c.id} -> ${c.from}`, { field: 'connection.from', connectionId: c.id, value: c.from, knownIds: [...ids] });
+    if (!ids.has(c.to)) failValidation(`Invalid connection target ID: ${c.id} -> ${c.to}`, { field: 'connection.to', connectionId: c.id, value: c.to, knownIds: [...ids] });
+    if (!CONNECTION_TYPES.has(c.type)) failValidation(`Invalid connection type: ${c.id}`, { field: 'connection.type', connectionId: c.id, value: c.type });
+    if (typeof c.label !== 'string') failValidation(`Invalid connection label: ${c.id}`, { field: 'connection.label', connectionId: c.id });
+    if (!Array.isArray(c.requirement_refs) || c.requirement_refs.length === 0) failValidation(`Missing requirement_refs: ${c.id}`, { field: 'connection.requirement_refs', connectionId: c.id });
   }
   const groupIds = new Set<string>();
   for (const g of draft.groups ?? []) {
-    if (!g || typeof g.id !== 'string' || !g.id) throw new Error('Invalid group id');
-    if (groupIds.has(g.id) || ids.has(g.id) || connIds.has(g.id)) throw new Error(`Duplicate id: ${g.id}`);
+    if (!g || typeof g.id !== 'string' || !g.id) failValidation('Invalid group id');
+    if (groupIds.has(g.id) || ids.has(g.id) || connIds.has(g.id)) failValidation(`Duplicate id: ${g.id}`, { field: 'group.id', value: g.id });
     groupIds.add(g.id);
-    if (typeof g.name !== 'string' || !g.name.trim()) throw new Error(`Invalid group name: ${g.id}`);
-    if (!Array.isArray(g.members)) throw new Error(`Invalid group members: ${g.id}`);
-    for (const m of g.members) if (!ids.has(m)) throw new Error(`Invalid group member: ${g.id} -> ${m}`);
+    if (typeof g.name !== 'string' || !g.name.trim()) failValidation(`Invalid group name: ${g.id}`, { field: 'group.name', groupId: g.id });
+    if (!Array.isArray(g.members)) failValidation(`Invalid group members: ${g.id}`, { field: 'group.members', groupId: g.id });
+    for (const m of g.members) if (!ids.has(m)) failValidation(`Invalid group member: ${g.id} -> ${m}`, { field: 'group.members', groupId: g.id, value: m });
   }
 }
 
@@ -145,6 +162,40 @@ function applyOne(next: ArchitectureDraft, op: PatchOperation, used: Set<string>
       }
       break;
     }
+    case 'update_node': {
+      if (!op.id) break;
+      const idx = next.components.findIndex((c) => c.id === op.id);
+      if (idx < 0) {
+        console.error('[Refactorer] patch operation dropped: unknown component id for update_node', {
+          componentId: op.id,
+          knownIds: next.components.map((c) => c.id),
+        });
+        break;
+      }
+      const raw = op.data && typeof op.data === 'object' && !Array.isArray(op.data)
+        ? op.data as Record<string, unknown>
+        : {};
+      const nested = raw.attributes;
+      const source = nested && typeof nested === 'object' && !Array.isArray(nested)
+        ? nested as Record<string, unknown>
+        : raw;
+      const prev = next.components[idx];
+      const attributes: Record<string, string> = { ...(prev.attributes ?? {}) };
+      let hasTransactions = false;
+      for (const [key, value] of Object.entries(source)) {
+        if (value === null || value === undefined) continue;
+        attributes[key] = typeof value === 'boolean' ? (value ? 'true' : 'false') : String(value);
+        if (key === 'has_transactions' && isTruthyFlag(value)) hasTransactions = true;
+      }
+      if (hasTransactions) attributes.transaction = 'true';
+      next.components[idx] = normalizeComponent(
+        { ...(prev as any), attributes, id: prev.id },
+        prev.id,
+        fallbackReq,
+        prev,
+      );
+      break;
+    }
     case 'remove_component': {
       if (!op.id) break;
       next.components = next.components.filter((c) => c.id !== op.id);
@@ -156,7 +207,24 @@ function applyOne(next: ArchitectureDraft, op: PatchOperation, used: Set<string>
       const raw = (op.connection ?? {}) as Record<string, unknown>;
       const id = ensureId('cnx', raw.id, used);
       const conn = normalizeConnection(raw, id, fallbackReq);
-      if (!next.components.some((c) => c.id === conn.from) || !next.components.some((c) => c.id === conn.to)) break;
+      if (!next.components.some((c) => c.id === conn.from)) {
+        console.error('[Refactorer] patch operation dropped: invalid connection source ID', {
+          field: 'connection.from',
+          connectionId: conn.id,
+          value: conn.from,
+          knownIds: next.components.map((c) => c.id),
+        });
+        break;
+      }
+      if (!next.components.some((c) => c.id === conn.to)) {
+        console.error('[Refactorer] patch operation dropped: invalid connection target ID', {
+          field: 'connection.to',
+          connectionId: conn.id,
+          value: conn.to,
+          knownIds: next.components.map((c) => c.id),
+        });
+        break;
+      }
       (next.connections ?? []).push(conn);
       break;
     }
@@ -168,7 +236,24 @@ function applyOne(next: ArchitectureDraft, op: PatchOperation, used: Set<string>
       const prev = conns[idx];
       const patch = (op.patch ?? {}) as Record<string, unknown>;
       const updated = normalizeConnection({ ...prev as any, ...patch, id: prev.id }, prev.id, fallbackReq, prev);
-      if (!next.components.some((c) => c.id === updated.from) || !next.components.some((c) => c.id === updated.to)) break;
+      if (!next.components.some((c) => c.id === updated.from)) {
+        console.error('[Refactorer] patch operation dropped: invalid updated connection source ID', {
+          field: 'connection.from',
+          connectionId: updated.id,
+          value: updated.from,
+          knownIds: next.components.map((c) => c.id),
+        });
+        break;
+      }
+      if (!next.components.some((c) => c.id === updated.to)) {
+        console.error('[Refactorer] patch operation dropped: invalid updated connection target ID', {
+          field: 'connection.to',
+          connectionId: updated.id,
+          value: updated.to,
+          knownIds: next.components.map((c) => c.id),
+        });
+        break;
+      }
       conns[idx] = updated;
       break;
     }
@@ -206,15 +291,75 @@ function applyOne(next: ArchitectureDraft, op: PatchOperation, used: Set<string>
   }
 }
 
+function logAutoRepair(message: string, details: Record<string, unknown> = {}): void {
+  console.log(`[Refactorer] AUTO-REPAIRED: ${message} ${JSON.stringify(details)}`);
+}
+
+function repairExistingDraft(
+  draft: ArchitectureDraft,
+  fallbackReq: string,
+  used: Set<string>,
+): void {
+  draft.components = (draft.components ?? []).map((component) => {
+    const raw = (component ?? {}) as unknown as Record<string, unknown>;
+    const id = ensureId('cmp', raw.id, used);
+    if (id !== raw.id) logAutoRepair(`Missing or duplicate component id: ${String(raw.id)}`, { generatedId: id });
+    if (!COMPONENT_TYPES.has(String(raw.type ?? ''))) {
+      logAutoRepair(`Invalid component type: ${id}`, { field: 'component.type', value: raw.type });
+    }
+    if (!asStringArray(raw.requirement_refs).length) {
+      logAutoRepair(`Missing component requirement_refs: ${id}`, { field: 'component.requirement_refs' });
+    }
+    return normalizeComponent(raw, id, fallbackReq, component);
+  });
+
+  const validIds = new Set(draft.components.map((c) => c.id));
+  draft.connections = (draft.connections ?? []).map((connection) => {
+    const raw = (connection ?? {}) as unknown as Record<string, unknown>;
+    const id = ensureId('cnx', raw.id, used);
+    if (id !== raw.id) logAutoRepair(`Missing or duplicate connection id: ${String(raw.id)}`, { generatedId: id });
+    const from = String(raw.from ?? raw.from_id ?? '');
+    const to = String(raw.to ?? raw.to_id ?? '');
+    if (!validIds.has(from) || !validIds.has(to)) {
+      console.log(
+        `[Refactorer] SKIPPED CONNECTION: ${id} unresolved endpoints ${from} -> ${to} ${JSON.stringify({ field: 'connection.endpoints', from, to, knownIds: [...validIds] })}`,
+      );
+      return null;
+    }
+    if (!asStringArray(raw.requirement_refs).length) {
+      logAutoRepair(`Missing connection requirement_refs: ${id}`, {
+        field: 'connection.requirement_refs',
+        connectionId: id,
+      });
+    }
+    return normalizeConnection({ ...raw, from, to }, id, fallbackReq, connection);
+  }).filter((connection): connection is Connection => connection !== null);
+
+  draft.groups = (draft.groups ?? []).map((group) => {
+    const raw = (group ?? {}) as unknown as Record<string, unknown>;
+    const id = ensureId('grp', raw.id, used);
+    if (id !== raw.id) logAutoRepair(`Missing or duplicate group id: ${String(raw.id)}`, { generatedId: id });
+    for (const member of asStringArray(raw.members ?? raw.components)) {
+      if (!validIds.has(member)) {
+        logAutoRepair(`Skipped group member: ${id} -> ${member}`, {
+          field: 'group.members', groupId: id, value: member,
+        });
+      }
+    }
+    return normalizeGroup(raw, id, validIds, group);
+  });
+}
+
 export function applyPatchOperations(draft: ArchitectureDraft, operations: PatchOperation[]): ArchitectureDraft {
   const next = cloneDraft(draft);
+  next.requirements = next.requirements ?? [];
+  next.components = next.components ?? [];
   next.connections = next.connections ?? [];
   next.groups = next.groups ?? [];
-  const used = new Set<string>([
-    ...next.components.map((c) => c.id),
-    ...(next.connections ?? []).map((c) => c.id),
-    ...(next.groups ?? []).map((g) => g.id),
-  ]);
+  const fallbackReq = next.requirements[0]?.id ?? 'req_1';
+  const used = new Set<string>();
+
+  repairExistingDraft(next, fallbackReq, used);
 
   for (const op of operations) applyOne(next, op, used);
 

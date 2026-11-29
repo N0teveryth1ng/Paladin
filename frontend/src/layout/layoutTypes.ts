@@ -61,6 +61,8 @@ export interface LayoutEdge {
   displayLabel: string;
   technology: string | null;
   assumed: boolean;
+  /** True when the two endpoints resolve to different cloud regions. */
+  crossRegion: boolean;
   /** ELK's routed points in canvas coordinates, or null when ELK gave none. */
   section: LayoutPoint[] | null;
   /** Reserved label box in canvas coordinates. */

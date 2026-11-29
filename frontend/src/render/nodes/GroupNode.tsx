@@ -6,7 +6,6 @@ import { Layers3 } from 'lucide-react';
 
 import { cn } from '../../../lib/utils';
 import type { LayoutNode } from '../../layout/layoutTypes';
-import { groupAccentFor } from '../theme';
 
 export interface GroupNodeData extends Record<string, unknown> {
   node: LayoutNode;
@@ -21,13 +20,12 @@ export function GroupNode({ data }: NodeProps<GroupFlowNode>) {
   if (group === undefined) {
     return null;
   }
-  const accent = groupAccentFor(group.id);
 
   return (
     <div
       className={cn(
         'group-node relative h-full w-full rounded-lg border backdrop-blur-sm',
-        'border-[color-mix(in_srgb,var(--group-accent)_55%,var(--color-zinc-700))] bg-[color-mix(in_srgb,var(--group-accent)_10%,var(--color-zinc-900))]',
+        'bg-white/5 border border-dashed border-white/20 rounded-lg backdrop-blur-sm',
         group.assumed && 'assumed border-dashed',
       )}
       data-testid="group-node"
@@ -38,13 +36,13 @@ export function GroupNode({ data }: NodeProps<GroupFlowNode>) {
       style={{
         width: node.width,
         height: node.height,
-        borderColor: accent,
-        '--group-accent': accent,
+        minWidth: node.width,
+        minHeight: node.height,
       } as CSSProperties}
     >
       <div className="group-header flex h-9 items-center gap-2 border-b border-white/[0.07] bg-white/[0.035] px-3.5">
         <Layers3 className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
-        <span className="group-name overflow-hidden text-[12px] font-semibold text-zinc-200 text-ellipsis whitespace-nowrap" title={group.name}>
+        <span className="group-name overflow-hidden text-[13px] font-semibold text-zinc-200 text-ellipsis whitespace-nowrap" title={group.name}>
           {group.name}
         </span>
         <span className="group-count rounded-full bg-white/[0.07] px-1.5 py-0.5 text-[9px] font-semibold text-zinc-400">

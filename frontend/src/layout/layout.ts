@@ -4,6 +4,7 @@ import type { ElkExtendedEdge, ElkNode } from 'elkjs';
 import type {
   ArchitectureDraft,
   Connection,
+  Group,
   LayoutBox,
   LayoutEdge,
   LayoutNode,
@@ -21,6 +22,12 @@ export type {
 } from './layoutTypes';
 import { ELK_GROUP_OPTIONS, ELK_ROOT_OPTIONS } from './elkOptions';
 import { normalizeDraft } from './normalize';
+import {
+  regionCodeForComponent,
+  regionCodeFromText,
+  regionDisplayLabel,
+  type RegionCode,
+} from './regionLabels';
 import {
   COMPONENT_HEIGHT,
   COMPONENT_WIDTH,
@@ -59,6 +66,30 @@ export async function layoutArchitecture(draft: ArchitectureDraft): Promise<Layo
     for (const member of group.members) {
       memberOf.set(member, group.id);
     }
+  }
+
+  // Region-tagged nodes that the draft left at the top level are placed in
+  // their matching region box for rendering only. This keeps write/replica
+  // nodes beside the database they replicate to instead of floating above the
+  // diagram with long cross-canvas lines.
+  const regionGroupByCode = new Map<RegionCode, string>();
+  for (const group of normalized.groups) {
+    const code = regionCodeFromText(group.source.name);
+    if (code !== null && !regionGroupByCode.has(code)) {
+      regionGroupByCode.set(code, group.id);
+    }
+  }
+  const inferredMembers = new Map<string, string[]>();
+  for (const component of normalized.components) {
+    if (memberOf.has(component.id)) continue;
+    const code = regionCodeForComponent(component);
+    if (code === null) continue;
+    const groupId = regionGroupByCode.get(code);
+    if (groupId === undefined) continue;
+    memberOf.set(component.id, groupId);
+    const extra = inferredMembers.get(groupId) ?? [];
+    extra.push(component.id);
+    inferredMembers.set(groupId, extra);
   }
 
   const groupChildren = (groupId: string | null): ElkNode[] => {
@@ -160,6 +191,14 @@ export async function layoutArchitecture(draft: ArchitectureDraft): Promise<Layo
 
       const group = groupById.get(child.id);
       if (group !== undefined) {
+        // Canonicalise the region caption and include visually-inferred members
+        // on a copy. The draft is never mutated, and ids/parentId are unchanged.
+        const extra = inferredMembers.get(group.id) ?? [];
+        const groupSource: Group = {
+          ...group.source,
+          name: regionDisplayLabel(group.source.name),
+          members: [...group.members, ...extra].sort(),
+        };
         nodes.push({
           id: child.id,
           kind: 'group',
@@ -171,7 +210,7 @@ export async function layoutArchitecture(draft: ArchitectureDraft): Promise<Layo
           height: child.height ?? 0,
           absoluteX,
           absoluteY,
-          group: group.source,
+          group: groupSource,
         });
         walk(child.children, absoluteX, absoluteY, depth + 1);
       }
@@ -188,6 +227,20 @@ export async function layoutArchitecture(draft: ArchitectureDraft): Promise<Layo
   });
 
   const absoluteById = new Map(nodes.map((node) => [node.id, node]));
+
+  // Groups are emitted before their children, so a component can inherit its
+  // region from the box that now contains it.
+  const regionOfNode = new Map<string, RegionCode>();
+  for (const node of nodes) {
+    if (node.kind === 'group') {
+      const code = regionCodeFromText(node.group?.name ?? '');
+      if (code !== null) regionOfNode.set(node.id, code);
+    } else if (node.component !== undefined) {
+      const code = regionCodeForComponent(node.component)
+        ?? (node.parentId === null ? null : regionOfNode.get(node.parentId) ?? null);
+      if (code !== null) regionOfNode.set(node.id, code);
+    }
+  }
 
   const edgeMeta = new Map(normalized.connections.map((connection) => [connection.id, connection]));
   const layoutEdges: LayoutEdge[] = [...(laid.edges ?? [])]
@@ -221,6 +274,11 @@ export async function layoutArchitecture(draft: ArchitectureDraft): Promise<Layo
           displayLabel,
           technology: meta.technology ?? null,
           assumed: meta.assumed,
+          crossRegion: (() => {
+            const fromRegion = regionOfNode.get(meta.from);
+            const toRegion = regionOfNode.get(meta.to);
+            return fromRegion !== undefined && toRegion !== undefined && fromRegion !== toRegion;
+          })(),
           section: absoluteSection,
           labelBox: labelBoxFor(
             meta,

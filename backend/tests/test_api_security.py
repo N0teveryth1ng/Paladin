@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.api.config import startup_check
-from app.api.main import create_app, get_client_factory
+from app.api.main import ALLOWED_ORIGINS, MAX_BODY_BYTES, create_app, get_client_factory
 from tests.fixtures.api.fake_client import FakeClient, factory_for, success_draft
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -50,6 +50,60 @@ def test_cors_allows_exactly_two_loopback_origins(tmp_path: Path) -> None:
             "/api/health", headers={"Origin": "http://localhost:5173"}
         )
     assert "access-control-allow-origin" not in denied.headers
+
+
+def test_oversized_body_to_allowed_origin_keeps_cors_and_no_store() -> None:
+    app = create_app(bundle=None)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/runs",
+            headers={
+                "Origin": ALLOWED_ORIGINS[0],
+                "Content-Type": "application/json",
+            },
+            content=json.dumps({"prompt": "x" * (MAX_BODY_BYTES + 1)}),
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_request"
+    assert "exceeds 16 KB" in response.json()["error"]["message"]
+    assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGINS[0]
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_cors_preflight_keeps_no_store(tmp_path: Path) -> None:
+    app = create_app(bundle=bundle(tmp_path))
+    with TestClient(app) as client:
+        response = client.options(
+            "/api/assist",
+            headers={
+                "Origin": ALLOWED_ORIGINS[0],
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGINS[0]
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_assist_allows_body_above_default_size_limit(tmp_path: Path) -> None:
+    app = create_app(bundle=bundle(tmp_path))
+    app.dependency_overrides[get_client_factory] = lambda: factory_for(FakeClient())
+    payload = {
+        "message": "Is this design okay?",
+        "messages": [],
+        "canvas_graph": {"nodes": [], "edges": [], "padding": "x" * (20 * 1024)},
+    }
+    assert len(json.dumps(payload).encode("utf-8")) > MAX_BODY_BYTES
+
+    with TestClient(app) as client:
+        response = client.post("/api/assist", headers={"Origin": ALLOWED_ORIGINS[0]}, json=payload)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["kind"] == "chat"
+    assert "exceeds 16 KB" not in response.text
 
 
 def test_key_and_authorization_never_appear_in_responses_or_logs(

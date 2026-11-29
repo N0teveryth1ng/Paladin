@@ -4,8 +4,10 @@
  * clipped in the renderer.
  */
 
-export const COMPONENT_WIDTH = 280;
-export const COMPONENT_HEIGHT = 100;
+// Larger boxes keep names, types and technology legible at a normal fit zoom.
+// These are the layout geometry *and* the CSS minimums used by the renderer.
+export const COMPONENT_WIDTH = 320;
+export const COMPONENT_HEIGHT = 128;
 
 export const GROUP_PADDING = {
   top: 52,

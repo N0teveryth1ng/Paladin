@@ -51,6 +51,15 @@ An assumption that is not stated is a defect. Do not hide a decision in a name.
 A group is a container for components. A component belongs to at most one group.
 Nesting is one level deep.
 
+If a design uses more than one region or geography, the output MUST include a
+`groups` array with one group per region. Give each group a stable id starting
+with `grp_` and a name that names its region. Every region-specific component,
+especially databases, replicas, and database-write nodes, MUST be listed in
+that region group's `members`. Containment is expressed only through
+`groups[].members`: the schema has no component `parent_id` field, so do not
+invent one. This membership is the only containment signal, which makes the
+rendered parent id match the group id.
+
 ## Technology labels
 
 `technology` is either `null` or the name of a real, existing product that fits

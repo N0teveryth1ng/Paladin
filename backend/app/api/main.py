@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Callable
@@ -11,6 +12,8 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.datastructures import Headers
+from starlette.responses import Response
 
 from app.api.config import (
     FreezeError,
@@ -55,7 +58,18 @@ MAX_UPDATE_BODY_BYTES = 512 * 1024
 
 NO_MODEL_MESSAGE = "freeze.json has no selected_model; no fallback model is used"
 
+logger = logging.getLogger(__name__)
+
 _UNSET: Any = object()
+
+
+class _NoStoreCORSMiddleware(CORSMiddleware):
+    """CORS variant that keeps no-store on preflights answered before inner middleware."""
+
+    def preflight_response(self, request_headers: Headers) -> Response:
+        response = super().preflight_response(request_headers=request_headers)
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
 
 def _health_defaults(freeze_path: str | Path | None) -> tuple[str, str, int]:
@@ -154,16 +168,10 @@ def create_app(
     if client_factory is not None:
         app.state.client_factory = client_factory
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=list(ALLOWED_ORIGINS),
-        allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["Content-Type"],
-    )
-
-    # Declared after CORS so this is the outermost layer: every response,
-    # including CORS preflights and error responses, gets no-store.
+    # Declared before CORS so security runs inside it. CORS is registered last
+    # and is therefore the outermost layer, so early error responses still
+    # carry access-control-allow-origin; the CORS class below also keeps
+    # no-store on preflights, which CORS answers before this middleware runs.
     @app.middleware("http")
     async def _security_middleware(request: Request, call_next):
         large_body_paths = {
@@ -171,6 +179,7 @@ def create_app(
             "/api/simulate",
             "/api/cost",
             "/api/security",
+            "/api/assist",
         }
         body_limit = (
             MAX_UPDATE_BODY_BYTES
@@ -189,6 +198,14 @@ def create_app(
             response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    app.add_middleware(
+        _NoStoreCORSMiddleware,
+        allow_origins=list(ALLOWED_ORIGINS),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type"],
+    )
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError):
@@ -308,18 +325,29 @@ def create_app(
     ):
         if selected is None:
             return _error_response(503, "no_model_selected", NO_MODEL_MESSAGE)
+        context = {
+            "message_chars": len(payload.message),
+            "has_architecture": payload.current_architecture is not None,
+            "has_canvas": payload.canvas_graph is not None,
+            "has_simulation": payload.simulation is not None,
+        }
         try:
             result = run_assistant(payload, client_factory_dependency(), selected.config)
             return result
-        except RateLimitedError:
+        except RateLimitedError as error:
+            logger.warning("assist request rate limited: %s error=%s", context, error)
             return _error_response(429, "rate_limited", RATE_LIMIT_MESSAGE)
-        except LLMTimeoutError:
+        except LLMTimeoutError as error:
+            logger.exception("assist request timed out: %s error=%s", context, error)
             return _error_response(504, "provider_timeout", "The assistant reply timed out. Your diagram was not changed.")
-        except TruncatedError:
+        except TruncatedError as error:
+            logger.exception("assist response truncated: %s finish_reason=%s", context, error.finish_reason)
             return _error_response(502, "truncated", "The assistant reply was cut off. Your diagram was not changed.")
-        except TransportError:
+        except TransportError as error:
+            logger.exception("assist transport failure: %s error=%s", context, error)
             return _error_response(502, "transport_error", "The assistant could not reach the configured model. Your diagram was not changed.")
-        except Exception:
+        except Exception as error:
+            logger.exception("assist request failed: %s error=%s", context, error)
             return _error_response(500, "internal_error", "The assistant could not reply. Your diagram was not changed.")
 
     @app.post("/api/simulate")

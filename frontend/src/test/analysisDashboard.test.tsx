@@ -36,14 +36,66 @@ const SIMULATION = {
     dropped_rps: 700,
     recommendation: 'Add replicas',
   }],
+  time_series: { tick_seconds: 1, ticks: 60, nodes: [] },
+  validation: {
+    health_score: 85,
+    critical_total: 9,
+    critical_passed: 8,
+    critical_failed: 1,
+    warning_total: 6,
+    warning_failed: 5,
+    checks: [
+      {
+        id: '1.1',
+        tier: 1,
+        tier_name: 'Topology & Routing',
+        rule: 'direct_storage_bypass',
+        severity: 'critical',
+        status: 'fail',
+        title: 'Direct storage bypass',
+        message: 'Client cmp_client reaches database cmp_db',
+        recommendation: 'Route client traffic through an API or service layer.',
+        component_ids: ['cmp_client', 'cmp_db'],
+        connection_ids: ['cnx_2'],
+      },
+      {
+        id: '1.4',
+        tier: 1,
+        tier_name: 'Topology & Routing',
+        rule: 'missing_cdn',
+        severity: 'warning',
+        status: 'fail',
+        title: 'Missing CDN in front of object storage',
+        message: 'Object storage without a CDN',
+        recommendation: 'Place a CDN in front of object storage.',
+        component_ids: ['cmp_files'],
+        connection_ids: [],
+      },
+      {
+        id: '2.3',
+        tier: 2,
+        tier_name: 'Security & Access',
+        rule: 'missing_auth_layer',
+        severity: 'critical',
+        status: 'fail',
+        title: 'No authentication layer',
+        message: 'Client cmp_client calls API cmp_service without auth',
+        recommendation: 'Add an auth provider or a JWT validation flag.',
+        component_ids: ['cmp_service'],
+        connection_ids: ['cnx_1'],
+      },
+    ],
+  },
 };
 
-function seedWorkspace(): void {
+function seedWorkspace(
+  chatMessages: Array<{ id: string; role: 'user' | 'assistant'; text: string }> = [],
+): void {
   localStorage.setItem('paladin.workspace.v1', JSON.stringify({
     version: 1,
     draft: DRAFT,
     positions: {},
-    chatMessages: [],
+    chatMessages,
     chatSessions: [],
     activeChatId: null,
     checkpoints: [],
@@ -119,5 +171,268 @@ describe('analysis dashboard', () => {
     expect(screen.queryByTestId('simulation-summary')).toBeNull();
     fireEvent.click(screen.getByTestId('dashboard-tab-simulation'));
     expect(screen.getByTestId('dashboard-panel-simulation').textContent).toContain('No simulation has been run');
+  });
+
+  it('renders grouped validation failures and the health score', async () => {
+    seedWorkspace();
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => SIMULATION,
+    }) as Response));
+    render(<App />);
+
+    fireEvent.click(screen.getByTestId('run-simulation'));
+    await waitFor(() => expect(screen.getByTestId('simulation-summary')).toBeTruthy());
+
+    expect(screen.getByTestId('health-score').textContent).toBe('85%');
+    expect(screen.getByTestId('validation-group-topology').textContent).toContain('Topology Failures');
+    expect(screen.getByTestId('validation-group-security').textContent).toContain('Security Risks');
+    expect(screen.getByTestId('validation-group-performance').textContent).toContain('Performance Bottlenecks');
+    expect(screen.getByTestId('validation-group-data').textContent).toContain('Data Risks');
+    expect(screen.getByTestId('validation-check-1.1').textContent).toContain('Direct storage bypass');
+    expect(screen.getByTestId('validation-check-1.1').textContent).toContain('[critical]');
+    expect(screen.getByTestId('validation-check-1.4').textContent).toContain('[warning]');
+  });
+
+  it('shows one topology issue with the exact direct-storage message', async () => {
+    const directStorageSimulation = {
+      ...SIMULATION,
+      validation: {
+        ...SIMULATION.validation,
+        health_score: 89,
+        critical_failed: 1,
+        critical_passed: 8,
+        warning_failed: 0,
+        checks: [{
+          ...SIMULATION.validation.checks[0],
+          message: 'Client connects directly to Object Storage, bypassing the Upload Service.',
+        }],
+      },
+    };
+    seedWorkspace();
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => directStorageSimulation,
+    }) as Response));
+    render(<App />);
+
+    fireEvent.click(screen.getByTestId('run-simulation'));
+    await waitFor(() => expect(screen.getByTestId('simulation-summary')).toBeTruthy());
+
+    const topology = screen.getByTestId('validation-group-topology');
+    expect(topology.textContent).toContain('1 Issue');
+    expect(topology.textContent).not.toContain('Issues');
+    expect(topology.textContent).toContain(
+      'Client connects directly to Object Storage, bypassing the Upload Service.',
+    );
+  });
+
+  const PASSING_SIMULATION = {
+    ...SIMULATION,
+    ok: true,
+    total_dropped_rps: 0,
+    bottlenecks: [],
+    validation: {
+      ...SIMULATION.validation,
+      health_score: 100,
+      critical_total: 9,
+      critical_passed: 9,
+      critical_failed: 0,
+      warning_total: 6,
+      warning_failed: 0,
+      checks: SIMULATION.validation.checks.map((check) => ({ ...check, status: 'pass' })),
+    },
+  };
+
+  it('sends the live React Flow nodes and edges with chat requests', async () => {
+    seedWorkspace();
+    const fetchMock = vi.fn(async (input: unknown, _init?: RequestInit) => ({
+      ok: true,
+      status: 200,
+      json: async () => String(input).endsWith('/api/assist')
+        ? { kind: 'chat', reply: 'Yes, the direct bypass was removed. The system is structurally sound.', operations: [] }
+        : SIMULATION,
+    }) as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    await waitFor(
+      () => expect(document.querySelector('[data-layout-ready="true"]')).not.toBeNull(),
+      { timeout: 20000 },
+    );
+    fireEvent.change(screen.getByTestId('prompt-input'), {
+      target: { value: 'Is there a Metadata Database?' },
+    });
+    fireEvent.click(screen.getByTestId('generate-button'));
+
+    await waitFor(() => expect(
+      fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/assist')),
+    ).toBe(true));
+    const assistCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/api/assist'))!;
+    const body = JSON.parse(String(assistCall[1]?.body));
+    const snapshot = body.canvas_graph as { nodes: Array<{ id: string }>; edges: Array<{ id: string }> };
+    expect(snapshot.nodes.map((node) => node.id)).toEqual(['cmp_client', 'cmp_service']);
+    expect(snapshot.edges.map((edge) => edge.id)).toEqual(['cnx_1']);
+  });
+
+  it('keeps the canvas and a passing simulation in chat context after a run', async () => {
+    seedWorkspace();
+    const fetchMock = vi.fn(async (input: unknown, _init?: RequestInit) => ({
+      ok: true,
+      status: 200,
+      json: async () => String(input).endsWith('/api/assist')
+        ? {
+          kind: 'chat',
+          reply: 'The simulation health score is 100%. The architecture is structurally sound.',
+          operations: [],
+        }
+        : PASSING_SIMULATION,
+    }) as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    fireEvent.click(screen.getByTestId('run-simulation'));
+    await waitFor(() => expect(screen.getByTestId('simulation-summary')).toBeTruthy());
+    fireEvent.change(screen.getByTestId('prompt-input'), {
+      target: { value: 'Review the design' },
+    });
+    fireEvent.click(screen.getByTestId('generate-button'));
+
+    await waitFor(() => expect(
+      fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/assist')),
+    ).toBe(true));
+    const assistCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/api/assist'))!;
+    const body = JSON.parse(String(assistCall[1]?.body));
+    expect(body.simulation.validation.health_score).toBe(100);
+    expect(body.canvas_graph.nodes.map((node: { id: string }) => node.id)).toEqual([
+      'cmp_client',
+      'cmp_service',
+    ]);
+    expect(body.canvas_graph.edges.map((edge: { id: string }) => edge.id)).toEqual(['cnx_1']);
+  });
+
+  const REFACTOR_RESPONSE = {
+    kind: 'small_edit',
+    reply: 'Added 1 worker for the queue.',
+    operations: [
+      {
+        op: 'add_component',
+        component: {
+          id: 'cmp_worker_auto_1',
+          name: 'Job worker 1',
+          type: 'worker',
+          technology: 'Celery',
+          description: 'Added by graph surgery.',
+          attributes: { capacity_rps: '500', hourly_cost_usd: '0.06', latency_ms: '40', replicas: '1' },
+          requirement_refs: ['req_1'],
+          assumed: true,
+          rationale: null,
+        },
+      },
+      {
+        op: 'add_connection',
+        connection: {
+          id: 'cnx_worker_drain',
+          from: 'cmp_service',
+          to: 'cmp_worker_auto_1',
+          label: 'Added queue worker drain',
+          type: 'async',
+          technology: 'amqp',
+          requirement_refs: ['req_1'],
+          assumed: true,
+          rationale: null,
+        },
+      },
+    ],
+    redesign_prompt: null,
+  };
+
+  it('auto-applies the refactor patch and re-simulates the updated graph', async () => {
+    seedWorkspace();
+    let simulateCalls = 0;
+    const fetchMock = vi.fn(async (input: unknown, _init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/assist')) {
+        return { ok: true, status: 200, json: async () => REFACTOR_RESPONSE } as Response;
+      }
+      simulateCalls += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => (simulateCalls === 1 ? SIMULATION : PASSING_SIMULATION),
+      } as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    fireEvent.click(screen.getByTestId('run-simulation'));
+    await waitFor(() => expect(screen.getByTestId('fix-bottlenecks')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('fix-bottlenecks'));
+
+    await waitFor(() => expect(simulateCalls).toBe(2));
+    const assistCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/assist'));
+    expect(assistCalls).toHaveLength(1);
+    const body = JSON.parse(String(assistCalls[0][1]?.body));
+    expect(body.simulation.time_series.ticks).toBe(60);
+    expect(body.message).toBe('Fix the bottlenecks.');
+    await waitFor(() => expect(screen.getByTestId('health-score').textContent).toBe('100%'));
+    await waitFor(() => expect(screen.getByText(/Re-simulation succeeded/)).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId('dashboard-tab-canvas'));
+    await waitFor(() => expect(
+      document.querySelector('[data-component-id="cmp_worker_auto_1"]'),
+    ).not.toBeNull());
+  });
+
+  it('retries graph surgery up to three times when the bottleneck remains', async () => {
+    seedWorkspace();
+    let simulateCalls = 0;
+    const fetchMock = vi.fn(async (input: unknown, _init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/assist')) {
+        return { ok: true, status: 200, json: async () => REFACTOR_RESPONSE } as Response;
+      }
+      simulateCalls += 1;
+      return { ok: true, status: 200, json: async () => SIMULATION } as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    fireEvent.click(screen.getByTestId('run-simulation'));
+    await waitFor(() => expect(screen.getByTestId('fix-bottlenecks')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('fix-bottlenecks'));
+
+    await waitFor(() => expect(screen.getByText(/after 3 attempts/)).toBeTruthy());
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/assist'))).toHaveLength(3);
+    expect(simulateCalls).toBe(4);
+  });
+
+  it('New chat fully resets chat, canvas, simulation and title', async () => {
+    const oldText = 'Old question that must disappear';
+    seedWorkspace([{ id: 'chat_old', role: 'user', text: oldText }]);
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => SIMULATION,
+    }) as Response));
+    render(<App />);
+
+    fireEvent.click(screen.getByTestId('run-simulation'));
+    await waitFor(() => expect(screen.getByTestId('health-score').textContent).toBe('85%'));
+
+    fireEvent.click(screen.getByTitle('New chat'));
+
+    await waitFor(() => expect(screen.getByTestId('health-score').textContent).toBe('0%'));
+    const simulationPanel = screen.getByTestId('dashboard-panel-simulation').textContent;
+    expect(simulationPanel).toContain('Idle');
+    expect(simulationPanel).toContain('No simulation has been run for this design.');
+    expect(screen.queryByText(oldText)).toBeNull();
+
+    fireEvent.click(screen.getByTestId('dashboard-tab-canvas'));
+    await waitFor(() => expect(screen.getByTestId('canvas-title').textContent).toContain('Untitled System'));
+    await waitFor(() => expect(document.querySelectorAll('.react-flow__node')).toHaveLength(0));
+    expect(document.querySelectorAll('.react-flow__edge')).toHaveLength(0);
   });
 });

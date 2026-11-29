@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
-import { Activity, CircleDollarSign, History, MessagesSquare, Pencil, Play, Plus, RefreshCw, ShieldCheck, Sparkles, Star, Terminal, Trash2, Workflow, X, Zap } from 'lucide-react';
+import { Activity, CircleDollarSign, History, MessagesSquare, Pause, Pencil, Play, Plus, RefreshCw, ShieldCheck, Sparkles, Star, Terminal, Trash2, Workflow, X, Zap } from 'lucide-react';
 
 import { Button } from '../components/ui/button';
 import { Input, Textarea } from '../components/ui/input';
@@ -13,8 +13,8 @@ import {
   runSimulation as runSimulationApi,
   sendAssistant,
 } from './api/client';
-import type { ChatTurn, PatchOperation } from './api/types';
-import type { CostItem, CostResult, GetRunResponse, RunErrorCode, RunResult, SecurityFinding, SecurityResult, SimulationResult } from './api/types';
+import type { CanvasGraphSnapshot, ChatTurn, PatchOperation } from './api/types';
+import type { CostItem, CostResult, GetRunResponse, RunErrorCode, RunResult, SecurityFinding, SecurityResult, SimulationResult, ValidationCheck } from './api/types';
 import {
   ELAPSED_TICK_MS,
   LAYOUT_FAILURE_MESSAGE,
@@ -32,12 +32,14 @@ import { applyPatchOperations } from './app/patchDraft';
 import { withSimulationDefaults } from './app/simulationDefaults';
 import { layoutArchitecture, type LayoutResult } from './layout/layout';
 import { displayEdgeLabel } from './layout/nodeSizes';
+import { regionDisplayLabel } from './layout/regionLabels';
 import { Canvas } from './render/Canvas';
 import { copyPngToClipboard, downloadPng, downloadSvg, downloadWorkspaceBundle, downloadWorkspaceFile, openWorkspaceFile, toMermaid } from './render/diagramExport';
 import { ErrorBoundary } from './render/ErrorBoundary';
 import { PromptBox } from './render/PromptBox';
 import { RunStatus } from './render/RunStatus';
 import { SidePanel } from './render/SidePanel';
+import { Sparkline } from './render/Sparkline';
 import type { Selection } from './render/selection';
 import { Toolbar } from './render/Toolbar';
 
@@ -56,6 +58,7 @@ interface ChatMessage {
 
 type RunIntent = 'create' | 'update';
 type DashboardTab = 'canvas' | 'simulation' | 'cost' | 'security';
+type TelemetryMetric = 'queue_depth' | 'latency_ms';
 type MetricTone = 'neutral' | 'good' | 'warn' | 'bad';
 
 const DASHBOARD_TABS: Array<{ id: DashboardTab; label: string; icon: typeof Workflow }> = [
@@ -155,6 +158,67 @@ function SeverityChip({ severity }: { severity: SecurityFinding['severity'] }) {
     <span className={cn('rounded-md border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em]', SEVERITY_TONES[severity])}>
       [{severity}]
     </span>
+  );
+}
+
+const VALIDATION_GROUPS: Array<{ id: string; label: string; tiers: number[] }> = [
+  { id: 'topology', label: 'Topology Failures', tiers: [1] },
+  { id: 'security', label: 'Security Risks', tiers: [2] },
+  { id: 'performance', label: 'Performance Bottlenecks', tiers: [3] },
+  { id: 'data', label: 'Data Risks', tiers: [4] },
+  { id: 'network', label: 'Network Risks', tiers: [5] },
+];
+
+function ValidationGroupPanel({ group, checks, hasSimulation }: {
+  group: (typeof VALIDATION_GROUPS)[number];
+  checks: ValidationCheck[];
+  hasSimulation: boolean;
+}) {
+  const issues = checks.filter((check) => check.status === 'fail' && group.tiers.includes(check.tier));
+  return (
+    <section data-testid={`validation-group-${group.id}`} className="rounded-xl border border-white/[0.06] bg-white/[0.02] shadow-sm">
+      <div className="flex items-center justify-between gap-3 border-b border-white/[0.05] px-4 py-2.5">
+        <h3 className="m-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">{group.label}</h3>
+        <span className={cn('font-mono text-[10px] uppercase tabular-nums', issues.length > 0 ? 'text-amber-300' : 'text-zinc-600')}>
+          {hasSimulation ? `${issues.length} ${issues.length === 1 ? 'Issue' : 'Issues'}` : '—'}
+        </span>
+      </div>
+      <div className="p-3">
+        {!hasSimulation ? (
+          <p className="m-0 text-[11px] leading-relaxed text-zinc-600">Awaiting simulation.</p>
+        ) : issues.length === 0 ? (
+          <div className="flex items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.05] px-3 py-2.5 text-[11px] text-emerald-300">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+            All checks passed
+          </div>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {issues.map((check) => (
+              <li
+                key={check.id}
+                data-testid={`validation-check-${check.id}`}
+                className={cn(
+                  'rounded-lg border px-3 py-2.5',
+                  check.severity === 'critical'
+                    ? 'border-red-500/30 border-l-2 border-l-red-500/70 bg-red-500/[0.04]'
+                    : 'border-amber-500/30 border-l-2 border-l-amber-500/70 bg-amber-500/[0.04]',
+                )}
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[10px] font-semibold text-zinc-500">{check.id}</span>
+                  <SeverityChip severity={check.severity} />
+                  <span className="text-[12px] font-medium text-zinc-100">{check.title}</span>
+                </div>
+                <p className="m-0 mt-1 text-[11px] leading-relaxed text-zinc-400">{check.message}</p>
+                {check.recommendation ? (
+                  <p className="m-0 mt-1 text-[10px] leading-relaxed text-zinc-500">Fix: {check.recommendation}</p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -294,6 +358,9 @@ interface PatchProposal {
   summary: string[];
 }
 
+const REFACTOR_MAX_ATTEMPTS = 3;
+const REFACTOR_PROMPT = 'Fix the bottlenecks.';
+
 type PlanStep = 'idle' | 'classifying' | 'planning' | 'validating' | 'applying' | 'done';
 
 const PLAN_LABELS: Record<PlanStep, string> = {
@@ -315,6 +382,7 @@ function summarizePatchOperations(ops: PatchOperation[], draft: ArchitectureDraf
       case 'set_summary': return 'Update summary';
       case 'add_component': return `+ Add component: ${String((op.component as any)?.name ?? 'component')}`;
       case 'update_component': return `~ Update component: ${byId.get(op.id ?? '') ?? op.id ?? 'component'}`;
+      case 'update_node': return `~ Update node properties: ${byId.get(op.id ?? '') ?? op.id ?? 'node'}`;
       case 'remove_component': return `- Remove component: ${byId.get(op.id ?? '') ?? op.id ?? 'component'}`;
       case 'add_connection': {
         const c: any = op.connection ?? {};
@@ -328,6 +396,17 @@ function summarizePatchOperations(ops: PatchOperation[], draft: ArchitectureDraf
       default: return `~ ${op.op}`;
     }
   });
+}
+
+function refactorResolved(before: SimulationResult, after: SimulationResult): boolean {
+  if (after.ok) return true;
+  const beforeHealth = before.validation?.health_score ?? 0;
+  const afterHealth = after.validation?.health_score ?? 0;
+  return (
+    after.bottlenecks.length === 0
+    && afterHealth > beforeHealth
+    && after.total_dropped_rps <= before.total_dropped_rps
+  );
 }
 
 interface DesignTemplate {
@@ -352,7 +431,7 @@ const REMIX_ACTIONS: Array<{ id: string; label: string; prompt: string }> = [
 ];
 
 const EMPTY_LAYOUT: LayoutResult = {
-  title: 'Untitled system',
+  title: 'Untitled System',
   nodes: [],
   edges: [],
   adjustments: [],
@@ -364,10 +443,10 @@ function blankDocument(): Committed {
   return {
     entry: {
       name: 'live',
-      label: 'Untitled system',
+      label: 'Untitled System',
       file: 'canvas',
       draft: {
-        title: 'Untitled system',
+        title: 'Untitled System',
         summary: '',
         requirements: [{
           id: 'req_canvas',
@@ -424,6 +503,56 @@ function layoutWithPositions(
   };
 }
 
+function canvasGraphSnapshot(
+  layout: LayoutResult,
+  draft: ArchitectureDraft,
+  positions: Record<string, { x: number; y: number }>,
+): CanvasGraphSnapshot {
+  // Before ELK finishes, the canvas has no nodes yet. Fall back to the exact
+  // draft that React Flow is about to render so chat never sees an empty graph.
+  if (layout.nodes.length === 0 && draft.components.length > 0) {
+    return {
+      nodes: draft.components.map((component) => ({
+        id: component.id,
+        type: 'component',
+        position: positions[component.id] ?? { x: 0, y: 0 },
+        data: { node: { id: component.id, kind: 'component', component } },
+      })),
+      edges: (draft.connections ?? []).map((connection) => ({
+        id: connection.id,
+        source: connection.from,
+        target: connection.to,
+        data: {
+          edge: {
+            id: connection.id,
+            from: connection.from,
+            to: connection.to,
+            label: connection.label,
+            type: connection.type,
+            technology: connection.technology,
+          },
+        },
+      })),
+    };
+  }
+  return {
+    nodes: layout.nodes.map((node) => ({
+      id: node.id,
+      type: node.kind,
+      position: positions[node.id] ?? { x: node.x, y: node.y },
+      data: node.kind === 'component'
+        ? { node: { ...node, component: node.component ?? null } }
+        : { node: { ...node, group: node.group ?? null } },
+    })),
+    edges: layout.edges.map((edge) => ({
+      id: edge.id,
+      source: edge.from,
+      target: edge.to,
+      data: { edge },
+    })),
+  };
+}
+
 function refreshLayoutData(layout: LayoutResult, draft: ArchitectureDraft): LayoutResult {
   const components = new Map(draft.components.map((item) => [item.id, item]));
   const groups = new Map((draft.groups ?? []).map((item) => [item.id, item]));
@@ -431,9 +560,19 @@ function refreshLayoutData(layout: LayoutResult, draft: ArchitectureDraft): Layo
   return {
     ...layout,
     title: draft.title,
-    nodes: layout.nodes.map((node) => node.kind === 'component'
-      ? { ...node, component: components.get(node.id) }
-      : { ...node, group: groups.get(node.id) }),
+    nodes: layout.nodes.map((node) => {
+      if (node.kind === 'component') return { ...node, component: components.get(node.id) };
+      const draftGroup = groups.get(node.id);
+      if (draftGroup === undefined) return node;
+      return {
+        ...node,
+        group: {
+          ...draftGroup,
+          name: regionDisplayLabel(draftGroup.name),
+          members: node.group?.members ?? draftGroup.members,
+        },
+      };
+    }),
     edges: layout.edges.map((edge) => {
       const connection = connections.get(edge.id);
       return connection === undefined ? edge : {
@@ -487,6 +626,7 @@ export default function App() {
   const [layoutError, setLayoutError] = useState<string | null>(null);
   const [fitNonce, setFitNonce] = useState(0);
   const [overviewNonce, setOverviewNonce] = useState(0);
+  const [canvasClearNonce, setCanvasClearNonce] = useState(0);
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>(restored?.positions ?? {});
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.innerWidth <= 760);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
@@ -513,6 +653,9 @@ export default function App() {
   const [importKind, setImportKind] = useState<'readme' | 'openapi' | 'terraform' | 'docker-compose' | 'repo-tree' | 'other'>('readme');
   const [dashboardTab, setDashboardTab] = useState<DashboardTab>('canvas');
   const [simulation, setSimulation] = useState<SimulationResult | null>(null);
+  const [playbackTick, setPlaybackTick] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [telemetryMetric, setTelemetryMetric] = useState<TelemetryMetric>('queue_depth');
   const [costAnalysis, setCostAnalysis] = useState<CostResult | null>(null);
   const [securityAnalysis, setSecurityAnalysis] = useState<SecurityResult | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
@@ -529,12 +672,24 @@ export default function App() {
   const documentRequestRef = useRef(0);
   const pollRef = useRef<() => Promise<void>>(async () => {});
   const activeChatRunRef = useRef<ActiveChatRun | null>(null);
+  const refactorRunningRef = useRef(false);
+  const refactorDraftRef = useRef<ArchitectureDraft | null>(null);
   const chatMessagesRef = useRef<HTMLDivElement>(null);
   const chatMessagesStateRef = useRef<ChatMessage[]>(restored?.chatMessages ?? []);
   const sendChatMessageRef = useRef<(text: string) => void>(() => {});
+  const canvasGraphRef = useRef<CanvasGraphSnapshot | null>(null);
   const undoStackRef = useRef<Array<{ draft: ArchitectureDraft; positions: Record<string, { x: number; y: number }> }>>([]);
   const redoStackRef = useRef<Array<{ draft: ArchitectureDraft; positions: Record<string, { x: number; y: number }> }>>([]);
   const restoredLayoutRef = useRef(false);
+
+  const captureCanvasGraph = useCallback((snapshot: CanvasGraphSnapshot): void => {
+    canvasGraphRef.current = snapshot;
+  }, []);
+
+  // Keep the snapshot fresh even while a dashboard tab unmounts the canvas.
+  useEffect(() => {
+    canvasGraphRef.current = canvasGraphSnapshot(committed.layout, committed.entry.draft, positions);
+  }, [committed, positions]);
 
   const locked = pending !== null;
   const entry = committed.entry;
@@ -615,7 +770,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    clearAnalysis();
+    if (!refactorRunningRef.current && entry.draft !== refactorDraftRef.current) clearAnalysis();
   }, [entry.draft, clearAnalysis]);
 
   const updateChatMessage = useCallback((id: string, patch: Partial<ChatMessage>): void => {
@@ -760,13 +915,13 @@ export default function App() {
     setHistoryTick((v) => v + 1);
   }, [entry.draft, positions]);
 
-  const commitStructure = useCallback((draft: ArchitectureDraft, select?: Selection, recordHistory = true): void => {
-    if (pendingRef.current !== null) return;
+  const commitStructure = useCallback((draft: ArchitectureDraft, select?: Selection, recordHistory = true): Promise<void> => {
+    if (pendingRef.current !== null) return Promise.resolve();
     if (recordHistory) pushHistory();
     const request = ++documentRequestRef.current;
     const previousEntry = committed.entry;
     setLayoutError(null);
-    void layoutArchitecture(draft).then((layout) => {
+    return layoutArchitecture(draft).then((layout) => {
       if (request !== documentRequestRef.current) return;
       setCommitted({
         entry: {
@@ -1039,11 +1194,19 @@ export default function App() {
     });
   }, [activeChatId, entry.draft, positions]);
 
-  const startNewChat = useCallback((): void => {
+  const resetWorkspace = useCallback((): void => {
     const msgs = chatMessagesStateRef.current;
     persistActiveChat(msgs);
     const id = newChatSessionId();
-    const session: ChatSession = { id, title: 'New chat', updatedAt: new Date().toISOString(), messages: [], draft: entry.draft, positions };
+    const blank = blankDocument();
+    const session: ChatSession = {
+      id,
+      title: 'New chat',
+      updatedAt: new Date().toISOString(),
+      messages: [],
+      draft: blank.entry.draft,
+      positions: {},
+    };
     setChatSessions((prev) => [session, ...prev.filter((s) => s.id !== id)].slice(0, MAX_CHAT_SESSIONS));
     setActiveChatId(id);
     setChatMessages([]);
@@ -1051,8 +1214,24 @@ export default function App() {
     setPendingProposal(null);
     setPlanStep('idle');
     activeChatRunRef.current = null;
+    refactorDraftRef.current = null;
     clearAnalysis();
-  }, [persistActiveChat, entry.draft, positions, clearAnalysis]);
+    canvasGraphRef.current = null;
+    documentRequestRef.current += 1;
+    generationRef.current += 1;
+    undoStackRef.current = [];
+    redoStackRef.current = [];
+    setHistoryTick((v) => v + 1);
+    setCommitted(blank);
+    setPositions({});
+    setSelection(null);
+    setRunError(null);
+    setLayoutError(null);
+    setFitNonce((value) => value + 1);
+    setCanvasClearNonce((value) => value + 1);
+  }, [clearAnalysis, persistActiveChat]);
+
+  const startNewChat = resetWorkspace;
 
   const switchToChat = useCallback((id: string): void => {
     if (id === activeChatId) { setChatHistoryOpen(false); return; }
@@ -1126,20 +1305,7 @@ export default function App() {
     });
   }, [activeChatId, entry.draft, positions, clearAnalysis]);
 
-  const resetDocument = useCallback((): void => {
-    startNewChat();
-    documentRequestRef.current += 1;
-    generationRef.current += 1;
-    undoStackRef.current = [];
-    redoStackRef.current = [];
-    setHistoryTick((v) => v + 1);
-    setCommitted(blankDocument());
-    setPositions({});
-    setSelection(null);
-    setRunError(null);
-    setLayoutError(null);
-    setFitNonce((value) => value + 1);
-  }, [startNewChat]);
+  const resetDocument = resetWorkspace;
 
   const openDocument = useCallback(async (): Promise<void> => {
     const file = await openWorkspaceFile();
@@ -1199,6 +1365,41 @@ export default function App() {
     setCheckpoints((prev) => prev.filter((c) => c.id !== id));
   }, []);
 
+  const reloadLastValidState = useCallback(() => {
+    clearAnalysis();
+    if (undoStackRef.current.length > 0) {
+      undo();
+      return;
+    }
+    const checkpoint = checkpoints[0];
+    if (checkpoint) {
+      restoreCheckpoint(checkpoint.id);
+      return;
+    }
+    const fallbackDraft = restored?.draft ?? blankDocument().entry.draft;
+    const fallbackPositions = restored?.positions ?? {};
+    pushHistory();
+    const requestId = ++documentRequestRef.current;
+    void layoutArchitecture(fallbackDraft).then((layout) => {
+      if (documentRequestRef.current !== requestId) return;
+      setCommitted((current) => ({
+        ...current,
+        entry: {
+          ...current.entry,
+          label: fallbackDraft.title || current.entry.label,
+          draft: fallbackDraft,
+          issues: { ...current.entry.issues, fixture: 'edited canvas', issues: [] },
+        },
+        layout: layoutWithPositions(layout, fallbackPositions),
+      }));
+      setPositions(fallbackPositions);
+      setSelection(null);
+      setFitNonce((v) => v + 1);
+    }).catch((cause: unknown) => {
+      setLayoutError(cause instanceof Error ? cause.message : 'Could not reload the last valid state.');
+    });
+  }, [clearAnalysis, undo, checkpoints, restoreCheckpoint, restored, pushHistory]);
+
   const applyTemplatePrompt = useCallback((prompt: string) => {
     setTemplatesOpen(false);
     sendChatMessageRef.current(prompt);
@@ -1236,7 +1437,8 @@ export default function App() {
       updateChatMessage(assistantId, { text: reply || 'Applied the update to the current diagram.', status: 'complete', activity: 'chat' });
       setPlanStep('done');
       window.setTimeout(() => setPlanStep('idle'), 1200);
-    } catch {
+    } catch (cause) {
+      console.error('[Refactorer] accepting proposal failed', cause);
       updateChatMessage(assistantId, { text: 'Applying this edit safely failed. Your diagram was not changed.', status: 'failed', activity: 'chat' });
       setPlanStep('idle');
     }
@@ -1278,9 +1480,12 @@ export default function App() {
       message: text,
       messages: history,
       current_architecture: hasArchitecture ? entry.draft : null,
+      canvas_graph: canvasGraphRef.current !== null && canvasGraphRef.current.nodes.length > 0
+        ? canvasGraphRef.current
+        : canvasGraphSnapshot(committed.layout, committed.entry.draft, positions),
       selected_id: selection?.id ?? null,
       selected_kind: selection?.kind === 'edge' ? 'connection' : (selection?.kind ?? null),
-      simulation: simulation !== null && !simulation.ok ? simulation : null,
+      simulation: simulation ?? null,
     })
       .then((response) => {
         setPlanStep('planning');
@@ -1322,15 +1527,132 @@ export default function App() {
         updateChatMessage(assistantId, {
           text: cause instanceof ApiRequestError
             ? `I couldn't get a reply: ${cause.message}`
-            : `I couldn't connect to the assistant. Your diagram was not changed.`,
+            : cause instanceof Error && cause.message
+              ? `I couldn't connect to the assistant. Your diagram was not changed. (${cause.message})`
+              : `I couldn't connect to the assistant. Your diagram was not changed.`,
           status: 'failed',
           activity: 'chat',
         });
         setPlanStep('idle');
       })
       .finally(() => setChatBusy(false));
-  }, [chatMessages, entry.draft, selection, simulation, submit, updateChatMessage]);
+  }, [chatMessages, committed.layout, entry.draft, positions, selection, simulation, submit, updateChatMessage]);
   sendChatMessageRef.current = sendChatMessage;
+
+  const runRefactorAgent = useCallback(async (): Promise<void> => {
+    if (simulation === null || chatBusy || locked || refactorRunningRef.current) return;
+    refactorRunningRef.current = true;
+
+    const userMessage: ChatMessage = {
+      id: newId('chat'),
+      role: 'user',
+      text: REFACTOR_PROMPT,
+    };
+    const assistantId = newId('chat');
+    setRunError(null);
+    setPendingProposal(null);
+    setChatMessages((messages) => [...messages, userMessage, {
+      id: assistantId,
+      role: 'assistant',
+      text: '',
+      status: 'working',
+      activity: 'chat',
+    }]);
+    const history: ChatTurn[] = [...chatMessages, userMessage]
+      .slice(-8)
+      .map((message) => ({ role: message.role, content: message.text.slice(0, 1200) }));
+
+    setChatBusy(true);
+    setPlanStep('classifying');
+    let currentDraft = entry.draft;
+    let currentSimulation = simulation;
+
+    try {
+      for (let attempt = 1; attempt <= REFACTOR_MAX_ATTEMPTS; attempt += 1) {
+        setPlanStep('planning');
+        updateChatMessage(assistantId, {
+          text: `Refactor attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS}: computing graph surgery from the simulation telemetry…`,
+          status: 'working',
+          activity: 'chat',
+        });
+        const response = await sendAssistant({
+          message: attempt === 1
+            ? REFACTOR_PROMPT
+            : `Retry ${attempt}/${REFACTOR_MAX_ATTEMPTS}: the previous refactor did not resolve the bottlenecks. Apply the computed graph surgery patch to the updated design.`,
+          messages: history,
+          current_architecture: currentDraft,
+          canvas_graph: canvasGraphRef.current
+            ?? canvasGraphSnapshot(committed.layout, currentDraft, positions),
+          selected_id: selection?.id ?? null,
+          selected_kind: selection?.kind === 'edge' ? 'connection' : (selection?.kind ?? null),
+          simulation: currentSimulation,
+        });
+        if (response.operations.length === 0) {
+          throw new Error('The assistant returned no patch operations.');
+        }
+
+        setPlanStep('validating');
+        const nextDraft = applyPatchOperations(currentDraft, response.operations);
+        refactorDraftRef.current = nextDraft;
+        setPlanStep('applying');
+        await commitStructure(nextDraft);
+        setSelection(null);
+
+        setPlanStep('validating');
+        const nextSimulation = await runSimulationApi(nextDraft, peakRps, durationS);
+        setSimulation(nextSimulation);
+        setPlaybackTick(0);
+        setIsPlaying(false);
+        setDashboardTab('simulation');
+
+        const resolved = refactorResolved(currentSimulation, nextSimulation);
+        currentDraft = nextDraft;
+        currentSimulation = nextSimulation;
+
+        if (resolved) {
+          updateChatMessage(assistantId, {
+            text: `${response.reply || 'Applied the graph surgery patch.'}\n\nRe-simulation succeeded: ${nextSimulation.validation?.health_score ?? 0}% health, ${nextSimulation.bottlenecks.length} bottleneck(s) remain.`,
+            status: 'complete',
+            activity: 'chat',
+          });
+          setPlanStep('done');
+          window.setTimeout(() => setPlanStep('idle'), 1200);
+          return;
+        }
+
+        if (attempt < REFACTOR_MAX_ATTEMPTS) {
+          updateChatMessage(assistantId, {
+            text: `Refactor attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS} did not resolve the bottlenecks (${nextSimulation.validation?.health_score ?? 0}% health, ${nextSimulation.bottlenecks.length} bottleneck(s)). Retrying with the updated graph…`,
+            status: 'working',
+            activity: 'chat',
+          });
+        }
+      }
+
+      updateChatMessage(assistantId, {
+        text: `Refactor did not resolve the bottlenecks after ${REFACTOR_MAX_ATTEMPTS} attempts. The latest patch is on the canvas.`,
+        status: 'failed',
+        activity: 'chat',
+      });
+      setPlanStep('idle');
+    } catch (cause) {
+      console.error('[Refactorer] graph surgery failed', cause);
+      updateChatMessage(assistantId, {
+        text: cause instanceof Error && cause.message
+          ? `Graph surgery failed: ${cause.message}`
+          : 'Graph surgery failed. The diagram was not changed.',
+        status: 'failed',
+        activity: 'chat',
+      });
+      setPlanStep('idle');
+    } finally {
+      refactorRunningRef.current = false;
+      setChatBusy(false);
+    }
+  }, [
+    chatBusy, locked, simulation, chatMessages, entry.draft, committed.layout,
+    positions, selection, peakRps, durationS, commitStructure, updateChatMessage,
+  ]);
 
   const handleRunSimulation = useCallback(async (): Promise<void> => {
     setSimulationBusy(true);
@@ -1338,6 +1660,8 @@ export default function App() {
     try {
       const result = await runSimulationApi(entry.draft, peakRps, durationS);
       setSimulation(result);
+      setPlaybackTick(0);
+      setIsPlaying(false);
       setDashboardTab('simulation');
       setSelection(null);
     } catch (cause) {
@@ -1386,6 +1710,44 @@ export default function App() {
 
   useEffect(() => () => stopTimers(), [stopTimers]);
 
+  const validationChecks = simulation?.validation?.checks ?? [];
+  const healthScore = simulation?.validation?.health_score ?? 0;
+  const healthTone: MetricTone = simulation === null ? 'neutral' : healthScore >= 90 ? 'good' : healthScore >= 70 ? 'warn' : 'bad';
+  const hasFixableIssues = simulation !== null && (
+    simulation.bottlenecks.length > 0
+    || validationChecks.some((check) => check.status === 'fail' && check.severity === 'critical')
+  );
+
+  const telemetrySeries = simulation?.time_series ?? null;
+  const telemetryTicks = telemetrySeries?.ticks ?? 0;
+  const telemetryTickSeconds = telemetrySeries?.tick_seconds ?? 1;
+  const activeTick = telemetryTicks > 0 ? Math.min(playbackTick, telemetryTicks - 1) : 0;
+  // Without playback the chart reads its last recorded sample; scrubbing or
+  // playing switches the readout to the selected tick.
+  const telemetryDisplayTick = !isPlaying && playbackTick === 0 && telemetryTicks > 0
+    ? telemetryTicks - 1
+    : activeTick;
+  const failedNodeIds = useMemo(
+    () => (telemetrySeries?.nodes ?? [])
+      .filter((node) => node.failed?.[activeTick] === true)
+      .map((node) => node.component_id),
+    [telemetrySeries, activeTick],
+  );
+
+  useEffect(() => {
+    if (!isPlaying || telemetryTicks <= 0) return;
+    const timer = window.setInterval(() => {
+      setPlaybackTick((current) => Math.min(current + 1, telemetryTicks - 1));
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, telemetryTicks, simulation]);
+
+  useEffect(() => {
+    if (isPlaying && telemetryTicks > 0 && playbackTick >= telemetryTicks - 1) {
+      setIsPlaying(false);
+    }
+  }, [isPlaying, playbackTick, telemetryTicks]);
+
   return (
     <div
       className="relative h-screen w-screen overflow-hidden bg-[var(--paladin-canvas)] font-sans text-zinc-100 antialiased before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-[520px] before:bg-[radial-gradient(ellipse_at_50%_0%,rgba(255,255,255,0.055),transparent_72%)]"
@@ -1393,42 +1755,46 @@ export default function App() {
       data-fixture={entry.name}
       style={{ '--paladin-sidebar-width': sidebarCollapsed ? '3.5rem' : `${sidebarWidth}px` } as CSSProperties}
     >
-      <div className="relative h-full w-full pl-[calc(var(--paladin-sidebar-width)+2rem)] pt-[4.5rem]">
-        <Toolbar
-          theme={theme}
-          locked={locked}
-          collapsed={sidebarCollapsed}
-          onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
-          onNew={resetDocument}
-          onOpen={() => void openDocument()}
-          onUndo={undo}
-          onRedo={redo}
-          canUndo={historyTick >= 0 && undoStackRef.current.length > 0}
-          canRedo={historyTick >= 0 && redoStackRef.current.length > 0}
-          onTheme={() => setTheme((current) => current === 'light' ? 'dark' : 'light')}
-          onFit={() => setOverviewNonce((value) => value + 1)}
-          onDownload={() => downloadSvg(committed.layout, theme)}
-          onDownloadPng={() => downloadPng(committed.layout, theme)}
-          onDownloadBundle={() => void downloadWorkspaceBundle(committed.layout, theme, entry.draft, positions, committed.layout.title?.trim() || 'paladin-design')}
-          onSave={() => {
-            const suggested = committed.layout.title?.trim() || 'paladin-design';
-            const name = window.prompt('Save file as (local):', suggested);
-            if (name === null) return;
-            const trimmed = name.trim() || suggested;
-            downloadWorkspaceFile(entry.draft, positions, trimmed);
-          }}
-          onCopy={() => navigator.clipboard.writeText(toMermaid(committed.layout))}
-          onCopyImage={() => { void copyPngToClipboard(committed.layout, theme); }}
-          onCheckpoint={createCheckpoint}
-          onHistory={() => setHistoryOpen((v) => !v)}
-          onTemplates={() => setTemplatesOpen(true)}
-          onImportSource={() => setImportOpen(true)}
-          onReview={runReview}
-        />
+      <div className="relative h-full w-full pl-[calc(var(--paladin-sidebar-width)+2rem)] py-4">
         <aside
           className="fixed bottom-4 left-4 top-4 z-40 flex w-[var(--paladin-sidebar-width)] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[var(--paladin-frost)] shadow-2xl backdrop-blur-2xl"
           data-testid="app-sidebar"
         >
+          <div className="shrink-0 border-b border-white/[0.08]">
+            <Toolbar
+              variant="palette"
+              theme={theme}
+              locked={locked}
+              collapsed={sidebarCollapsed}
+              onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
+              onNew={resetDocument}
+              onOpen={() => void openDocument()}
+              onUndo={undo}
+              onRedo={redo}
+              canUndo={historyTick >= 0 && undoStackRef.current.length > 0}
+              canRedo={historyTick >= 0 && redoStackRef.current.length > 0}
+              onTheme={() => setTheme((current) => current === 'light' ? 'dark' : 'light')}
+              onFit={() => setOverviewNonce((value) => value + 1)}
+              onDownload={() => downloadSvg(committed.layout, theme)}
+              onDownloadPng={() => downloadPng(committed.layout, theme)}
+              onDownloadBundle={() => void downloadWorkspaceBundle(committed.layout, theme, entry.draft, positions, committed.layout.title?.trim() || 'paladin-design')}
+              onSave={() => {
+                const suggested = committed.layout.title?.trim() || 'paladin-design';
+                const name = window.prompt('Save file as (local):', suggested);
+                if (name === null) return;
+                const trimmed = name.trim() || suggested;
+                downloadWorkspaceFile(entry.draft, positions, trimmed);
+              }}
+              onCopy={() => navigator.clipboard.writeText(toMermaid(committed.layout))}
+              onCopyImage={() => { void copyPngToClipboard(committed.layout, theme); }}
+              onCheckpoint={createCheckpoint}
+              onHistory={() => setHistoryOpen((v) => !v)}
+              onReset={reloadLastValidState}
+              onTemplates={() => setTemplatesOpen(true)}
+              onImportSource={() => setImportOpen(true)}
+              onReview={runReview}
+            />
+          </div>
           {!sidebarCollapsed ? (
             <section id="architecture-chat" className="chat-sidebar flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Architecture chat">
               <div className="shrink-0 border-b border-white/[0.08] px-5 py-4">
@@ -1588,19 +1954,13 @@ export default function App() {
         ) : null}
 
         <main className="canvas-column relative flex h-full w-full flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-zinc-950/80 shadow-[0_24px_80px_-32px_rgba(0,0,0,0.9)]" data-theme={theme}>
-          <header className="canvas-header flex h-12 shrink-0 items-center justify-between gap-4 border-b border-white/[0.08] bg-white/[0.015] px-5">
-            <div className="flex min-w-0 items-center gap-2.5">
+          <nav aria-label="Architecture dashboard" data-testid="dashboard-tabs" className="flex h-12 shrink-0 items-center gap-1 overflow-x-auto border-b border-white/[0.08] bg-white/[0.015] px-4">
+            <div className="flex min-w-0 shrink-0 items-center gap-2.5 pr-3">
               <span className="grid h-5 w-5 shrink-0 place-items-center rounded-[5px] border border-white/10 bg-white/[0.04] font-mono text-[10px] font-semibold text-zinc-400" aria-hidden="true">P</span>
               <span className="truncate font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-zinc-400">
                 Paladin <span className="text-zinc-600">/</span> Systems Workbench
               </span>
             </div>
-            <span className="flex shrink-0 items-center gap-2 font-mono text-[10px] uppercase tracking-[0.1em] text-zinc-600">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/80" />
-              Local workspace
-            </span>
-          </header>
-          <nav aria-label="Architecture dashboard" data-testid="dashboard-tabs" className="flex h-11 shrink-0 items-stretch gap-1 overflow-x-auto border-b border-white/[0.08] bg-white/[0.01] px-3">
             {DASHBOARD_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = dashboardTab === tab.id;
@@ -1612,7 +1972,7 @@ export default function App() {
                   aria-current={active ? 'page' : undefined}
                   onClick={() => selectDashboardTab(tab.id)}
                   className={cn(
-                    'flex shrink-0 items-center gap-1.5 border-b-2 px-3 text-[11px] font-medium uppercase tracking-[0.12em] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500',
+                    'flex shrink-0 items-center gap-1.5 self-stretch border-b-2 px-3 text-[11px] font-medium uppercase tracking-[0.12em] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500',
                     active ? 'border-zinc-200 text-zinc-100' : 'border-transparent text-zinc-500 hover:border-white/15 hover:text-zinc-200',
                   )}
                 >
@@ -1621,7 +1981,11 @@ export default function App() {
                 </button>
               );
             })}
-            <div className="ml-auto flex shrink-0 items-center pl-3">
+            <div className="ml-auto flex shrink-0 items-center gap-3 pl-3">
+              <span className="flex shrink-0 items-center gap-2 font-mono text-[10px] uppercase tracking-[0.1em] text-zinc-600">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/80" />
+                Local workspace
+              </span>
               <button
                 type="button"
                 data-testid="run-simulation"
@@ -1641,6 +2005,44 @@ export default function App() {
             </div>
           ) : null}
           {dashboardTab === 'canvas' ? (
+          <>
+          {telemetryTicks > 0 ? (
+            <div data-testid="playback-bar" className="flex shrink-0 items-center gap-3 border-b border-white/[0.08] bg-white/[0.015] px-4 py-2">
+              <Button
+                type="button"
+                size="xs"
+                variant="secondary"
+                data-testid="playback-play"
+                aria-label={isPlaying ? 'Pause telemetry' : 'Play telemetry'}
+                onClick={() => setIsPlaying((current) => !current)}
+                className="border-white/10 bg-white/[0.04] font-medium text-zinc-200 hover:bg-white/[0.08]"
+              >
+                {isPlaying ? <Pause className="h-3 w-3 fill-current" aria-hidden="true" /> : <Play className="h-3 w-3 fill-current" aria-hidden="true" />}
+                {isPlaying ? 'Pause' : 'Play'}
+              </Button>
+              <Input
+                type="range"
+                data-testid="playback-slider"
+                aria-label="Telemetry tick"
+                min={0}
+                max={telemetryTicks - 1}
+                value={playbackTick}
+                onChange={(event) => {
+                  setIsPlaying(false);
+                  setPlaybackTick(Number(event.target.value));
+                }}
+                className="h-1.5 w-40 cursor-pointer accent-indigo-400 p-0"
+              />
+              <span data-testid="playback-tick" className="font-mono text-[10px] tabular-nums text-zinc-400">
+                {activeTick}/{telemetryTicks - 1} · {formatMetric(activeTick * telemetryTickSeconds)}s
+              </span>
+              {failedNodeIds.length > 0 ? (
+                <span data-testid="playback-failed" className="font-mono text-[10px] tabular-nums text-red-300">
+                  {failedNodeIds.length} failed
+                </span>
+              ) : null}
+            </div>
+          ) : null}
           <div className="canvas-stage relative min-h-0 flex-1">
             {layoutError !== null ? (
               <div className="canvas-toast absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-200 shadow-xl backdrop-blur-xl" role="alert">
@@ -1662,6 +2064,7 @@ export default function App() {
                 positions={positions}
                 selection={selection}
                 bottleneckIds={simulation?.bottlenecks.map((b) => b.component_id) ?? []}
+                telemetry={{ tick: activeTick, playing: isPlaying, failedNodeIds }}
                 onSelect={(kind, id) => setSelection({ kind, id })}
                 onClearSelection={() => setSelection(null)}
                 onPositionChange={updatePosition}
@@ -1671,10 +2074,13 @@ export default function App() {
                 onDeleteMany={deleteMany}
                 onDuplicate={duplicateSelected}
                 onAlign={alignSelected}
+                onGraphSnapshot={captureCanvasGraph}
+                clearNonce={canvasClearNonce}
                 onReady={() => {}}
               />
             </ErrorBoundary>
           </div>
+          </>
           ) : dashboardTab === 'simulation' ? (
           <section data-testid="dashboard-panel-simulation" aria-label="Simulation results" className="chat-scrollbar min-h-0 flex-1 overflow-auto p-5">
             <div className="mx-auto grid w-full max-w-[1600px] grid-cols-1 gap-4 md:grid-cols-[240px_minmax(0,1fr)]">
@@ -1725,7 +2131,7 @@ export default function App() {
                   <div className="flex items-center gap-2">
                     <span className={cn('h-2 w-2 rounded-full', simulation === null ? 'bg-zinc-500' : simulation.ok ? 'bg-emerald-400' : 'bg-red-400')} aria-hidden="true" />
                     <span className={cn('font-mono text-[12px] font-semibold tracking-[0.16em]', METRIC_TONES[simulation === null ? 'neutral' : simulation.ok ? 'good' : 'bad'])}>
-                      {simulation === null ? 'IDLE' : simulation.ok ? 'PASSED' : 'FAILED'}
+                      {simulation === null ? 'Idle' : simulation.ok ? 'PASSED' : 'FAILED'}
                     </span>
                   </div>
                   {simulation === null ? (
@@ -1737,14 +2143,33 @@ export default function App() {
                         : `${formatMetric(simulation.bottlenecks.length)} bottlenecks found at ${formatMetric(simulation.peak_rps)} RPS · ${formatMetric(simulation.total_dropped_rps)} RPS dropped.`}
                     </p>
                   )}
+                  <div className="mt-4 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-zinc-500">Health score</span>
+                      <span data-testid="health-score" className={cn('font-mono text-[26px] font-semibold tabular-nums tracking-tight', METRIC_TONES[healthTone])}>
+                        {healthScore}%
+                      </span>
+                    </div>
+                    <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/[0.07]" aria-hidden="true">
+                      <div
+                        className={cn('h-full rounded-full', healthTone === 'bad' ? 'bg-red-500' : healthTone === 'warn' ? 'bg-amber-400' : 'bg-emerald-400')}
+                        style={{ width: `${healthScore}%` }}
+                      />
+                    </div>
+                    <p className="m-0 mt-2 font-mono text-[10px] tabular-nums text-zinc-600">
+                      {simulation?.validation
+                        ? `${simulation.validation.critical_passed}/${simulation.validation.critical_total} critical · ${simulation.validation.warning_failed} warning(s)`
+                        : 'Validation data unavailable'}
+                    </p>
+                  </div>
                   {simulation !== null && !simulation.ok ? (
                     <Button
                       type="button"
                       size="xs"
                       variant="secondary"
                       data-testid="fix-bottlenecks"
-                      disabled={chatBusy || locked || simulation.bottlenecks.length === 0}
-                      onClick={() => sendChatMessage('Fix the bottlenecks.')}
+                      disabled={chatBusy || simulationBusy || locked || !hasFixableIssues}
+                      onClick={() => void runRefactorAgent()}
                       className="mt-4 w-full border-white/10 bg-white/[0.04] font-medium text-zinc-200 hover:bg-white/[0.08]"
                     >
                       <Zap className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
@@ -1787,6 +2212,17 @@ export default function App() {
                   )}
                 </PanelCard>
 
+                <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+                  {VALIDATION_GROUPS.map((group) => (
+                    <ValidationGroupPanel
+                      key={group.id}
+                      group={group}
+                      checks={validationChecks}
+                      hasSimulation={simulation !== null}
+                    />
+                  ))}
+                </div>
+
                 <PanelCard label="Node loads" meta={simulation === null ? undefined : `${simulation.node_loads.length} NODES`} bodyClassName="p-0">
                   <div className="chat-scrollbar overflow-x-auto">
                     <table className="w-full min-w-[620px] border-collapse text-left">
@@ -1821,6 +2257,70 @@ export default function App() {
                       <div className="px-4 py-8 text-center text-[11px] text-zinc-600">No node load data.</div>
                     ) : null}
                   </div>
+                </PanelCard>
+
+                <PanelCard label="Live telemetry" meta={telemetrySeries === null ? undefined : `${telemetryTicks} TICKS`} bodyClassName="p-4">
+                  {telemetrySeries === null ? (
+                    <EmptyState title="No telemetry" detail="Run a simulation to generate per-tick data." />
+                  ) : (
+                    <>
+                      <div className="mb-3 flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="secondary"
+                          data-testid="telemetry-metric-queue"
+                          aria-pressed={telemetryMetric === 'queue_depth'}
+                          onClick={() => setTelemetryMetric('queue_depth')}
+                          className="border-white/10 bg-white/[0.04] font-medium text-zinc-200 hover:bg-white/[0.08]"
+                        >
+                          Queue depth
+                        </Button>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="secondary"
+                          data-testid="telemetry-metric-latency"
+                          aria-pressed={telemetryMetric === 'latency_ms'}
+                          onClick={() => setTelemetryMetric('latency_ms')}
+                          className="border-white/10 bg-white/[0.04] font-medium text-zinc-200 hover:bg-white/[0.08]"
+                        >
+                          Latency
+                        </Button>
+                        <span className="ml-auto font-mono text-[10px] uppercase tracking-[0.12em] text-zinc-600">
+                          Tick {telemetryDisplayTick}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                        {telemetrySeries.nodes.map((node) => {
+                          const values = telemetryMetric === 'queue_depth' ? node.queue_depth : node.latency_ms;
+                          const current = values[telemetryDisplayTick] ?? values[values.length - 1] ?? 0;
+                          return (
+                            <div key={node.component_id} data-testid={`telemetry-node-${node.component_id}`} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                              <div className="flex items-baseline justify-between gap-2">
+                                <div className="min-w-0">
+                                  <span className="block truncate text-[12px] font-medium text-zinc-200">{node.name}</span>
+                                  <span className="mt-0.5 block truncate font-mono text-[10px] text-zinc-600">{node.component_id}</span>
+                                </div>
+                                <span className="shrink-0 font-mono text-[12px] font-semibold tabular-nums text-zinc-100">
+                                  {formatMetric(current, telemetryMetric === 'latency_ms' ? 1 : 0)}
+                                  <span className="ml-1 text-[10px] font-normal text-zinc-500">{telemetryMetric === 'latency_ms' ? 'ms' : 'rps'}</span>
+                                </span>
+                              </div>
+                              <div className="mt-2 h-14 w-full" style={{ height: 56 }}>
+                                <Sparkline
+                                  values={values}
+                                  label={telemetryMetric}
+                                  tone={telemetryMetric === 'queue_depth' ? 'indigo' : 'amber'}
+                                  height={56}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
                 </PanelCard>
 
                 <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-zinc-950 shadow-sm">

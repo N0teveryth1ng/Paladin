@@ -93,6 +93,54 @@ class Bottleneck(BaseModel):
     recommendation: str
 
 
+class ValidationCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    tier: int = Field(ge=1, le=5)
+    tier_name: str
+    rule: str
+    severity: Literal["critical", "warning"]
+    status: Literal["pass", "fail"]
+    title: str
+    message: str
+    recommendation: str = ""
+    component_ids: list[str] = Field(default_factory=list)
+    connection_ids: list[str] = Field(default_factory=list)
+
+
+class ValidationSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    health_score: int = Field(ge=0, le=100)
+    critical_total: int
+    critical_passed: int
+    critical_failed: int
+    warning_total: int
+    warning_failed: int
+    checks: list[ValidationCheck]
+
+
+class NodeTimeSeries(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    component_id: str
+    name: str
+    load_rps: list[float]
+    latency_ms: list[float]
+    queue_depth: list[float]
+    utilization: list[float] = Field(default_factory=list)
+    failed: list[bool] = Field(default_factory=list)
+
+
+class SimulationTimeSeries(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tick_seconds: float
+    ticks: int
+    nodes: list[NodeTimeSeries]
+
+
 class SimulationResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -104,6 +152,20 @@ class SimulationResult(BaseModel):
     node_loads: list[NodeLoad]
     events: list[SimulationEvent]
     bottlenecks: list[Bottleneck]
+    validation: ValidationSummary = Field(
+        default_factory=lambda: ValidationSummary(
+            health_score=100,
+            critical_total=0,
+            critical_passed=0,
+            critical_failed=0,
+            warning_total=0,
+            warning_failed=0,
+            checks=[],
+        )
+    )
+    time_series: SimulationTimeSeries = Field(
+        default_factory=lambda: SimulationTimeSeries(tick_seconds=1, ticks=0, nodes=[])
+    )
 
 
 class CostRequest(BaseModel):
@@ -166,6 +228,7 @@ class AssistantRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     messages: list[ChatTurn] = Field(default_factory=list, max_length=8)
     current_architecture: ArchitectureDraft | None = None
+    canvas_graph: dict[str, Any] | None = None
     selected_id: str | None = Field(default=None, max_length=200)
     selected_kind: Literal["component", "connection", "group"] | None = None
     simulation: SimulationResult | None = None
@@ -186,6 +249,7 @@ class PatchOperation(BaseModel):
         "add_group",
         "update_group",
         "remove_group",
+        "update_node",
         "bulk",
     ]
     id: str | None = None
@@ -195,6 +259,7 @@ class PatchOperation(BaseModel):
     connection: dict[str, Any] | None = None
     group: dict[str, Any] | None = None
     patch: dict[str, Any] | None = None
+    data: dict[str, Any] | None = None
     operations: list[dict[str, Any]] | None = None
 
 

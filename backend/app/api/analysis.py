@@ -1,7 +1,9 @@
 """Deterministic capacity, cost and security analysis of architecture drafts.
 
 All attribute values live in ``component.attributes`` as strings: the graph
-schema is hash-pinned and must not gain first-class simulation fields. These
+schema is hash-pinned and must not gain first-class simulation fields. The
+validation suite reads optional flags such as ``durable``, ``transaction``,
+``region``, ``jwt_validation`` and ``read_replicas`` from that same map. These
 functions never mutate the supplied draft.
 """
 
@@ -10,7 +12,7 @@ from __future__ import annotations
 import math
 import re
 from collections import deque
-from typing import Any
+from typing import Any, Literal
 
 from app.api.models import (
     Bottleneck,
@@ -18,12 +20,16 @@ from app.api.models import (
     CostRequest,
     CostResult,
     NodeLoad,
+    NodeTimeSeries,
     SecurityFinding,
     SecurityRequest,
     SecurityResult,
     SimulationEvent,
     SimulationRequest,
     SimulationResult,
+    SimulationTimeSeries,
+    ValidationCheck,
+    ValidationSummary,
 )
 from app.model.component import Component
 
@@ -48,13 +54,145 @@ DEFAULT_ATTRIBUTES: dict[str, dict[str, str]] = {
 }
 
 DATA_STORE_TYPES = frozenset({"database", "cache", "object_storage"})
+STORAGE_TYPE_ALIASES = frozenset({"object_storage", "storage"})
+DIRECT_STORAGE_TYPES = frozenset({"database", *STORAGE_TYPE_ALIASES})
+API_TYPES = frozenset({"api_gateway", "service"})
+SERVICE_DESTINATIONS = frozenset({"database", "cache", "message_queue", "service"})
 INSECURE_PROTOCOLS = frozenset({"http", "tcp", "sql"})
 _REPLICAS_PATTERN = re.compile(r"^[0-9]+$")
+
+HIGH_RPS_THRESHOLD = 1000.0
+WRITE_RPS_THRESHOLD = 2000.0
+HEALTH_WARNING_PENALTY = 3
+MAX_HEALTH_WARNING_PENALTY = 15
+
+WAN_LATENCY_PENALTY_MS = 100.0
+KINGMAN_EPSILON = 0.01
+CONTENTION_UTILIZATION_THRESHOLD = 0.9
+CONTENTION_MIN_MULTIPLIER = 10.0
+QUEUE_INSTABILITY_CAP_MS = 10_000.0
+MAX_BUFFER_SIZE_DEFAULT = 1000.0
+MAX_TIME_SERIES_TICKS = 600
+MAX_TICK_EVENTS = 200
+
+# Group ids/names such as "grp_us", "US-East" or "eu_west" carry the deployment
+# region when the component itself has no explicit region attribute.
+_REGION_GROUP_PATTERN = re.compile(
+    r"(?<![a-z0-9])(?:us|eu|ap|ca|sa)"
+    r"(?:[-_ ]?(?:east|west|north|south|central)\d*)?(?![a-z])"
+    r"|(?<![a-z0-9])(?:east|west)(?![a-z])",
+    re.IGNORECASE,
+)
+_REGION_SEPARATOR_PATTERN = re.compile(r"[-_ ]+")
+_REGION_INSTANCE_PATTERN = re.compile(r"-\d+$")
+
+# t_s, severity, component_id, connection_id, message
+_TickEvent = tuple[
+    float, Literal["info", "warning", "error"], str | None, str | None, str
+]
+
+TIER_NAMES = {
+    1: "Topology & Routing",
+    2: "Security & Access",
+    3: "Performance & Scaling",
+    4: "Data & Consistency",
+    5: "Network & Infrastructure",
+}
+TRUTHY_VALUES = frozenset({"1", "true", "yes", "y", "on", "enabled", "durable", "transactional"})
+AUTH_TERMS = ("jwt", "oauth", "bearer", "saml", "oidc", "auth")
+WRITE_TERMS = ("write", "create", "update", "insert", "save", "upsert", "mutation")
+IMAGE_TERMS = ("image", "thumbnail", "transcode", "media", "video")
+IMAGE_PROCESS_TERMS = ("process", "processing", "resize", "render", "transform")
+EMAIL_TERMS = ("email", "smtp", "mailer")
 
 
 def _type_name(component: Component) -> str:
     value: Any = getattr(component, "type", "service")
     return str(getattr(value, "value", value))
+
+
+def _react_flow_graph(
+    components: list[Component], connections: list[Any]
+) -> tuple[dict[str, dict[str, str]], list[dict[str, str]]]:
+    """Project the draft into React Flow-style nodes and edges.
+
+    React Flow edges only carry ``source`` and ``target`` node IDs. This keeps
+    the validator honest: it must resolve both endpoints back to node types
+    instead of inspecting isolated component properties.
+    """
+    nodes = {
+        component.id: {
+            "id": component.id,
+            "type": _type_name(component),
+            "name": component.name,
+        }
+        for component in components
+    }
+    edges = [
+        {
+            "id": connection.id,
+            "source": connection.from_,
+            "target": connection.to,
+        }
+        for connection in connections
+    ]
+    return nodes, edges
+
+
+def find_direct_storage_bypasses(
+    nodes: dict[str, dict[str, str]],
+    edges: list[dict[str, str]],
+) -> list[dict[str, Any]]:
+    """Return edges where a client is directly wired to a storage node.
+
+    ``nodes`` is keyed by React Flow node id and every node exposes a ``type``.
+    ``edges`` expose ``source`` and ``target`` node ids, exactly as they do on a
+    React Flow canvas. The check is driven by the edge relationship; a reversed
+    canvas connection is still a bypass.
+    """
+    matches: list[dict[str, Any]] = []
+    for edge in edges:
+        source = nodes.get(edge.get("source", ""))
+        target = nodes.get(edge.get("target", ""))
+        if source is None or target is None:
+            continue
+        source_type = str(source.get("type", "")).strip().lower()
+        target_type = str(target.get("type", "")).strip().lower()
+        client_to_storage = (
+            source_type == "client" and target_type in DIRECT_STORAGE_TYPES
+        )
+        storage_to_client = (
+            target_type == "client" and source_type in DIRECT_STORAGE_TYPES
+        )
+        if not (client_to_storage or storage_to_client):
+            continue
+        matches.append({
+            "id": edge.get("id", ""),
+            "source": edge.get("source", ""),
+            "target": edge.get("target", ""),
+            "source_type": source_type,
+            "target_type": target_type,
+            "object_storage": bool(
+                source_type in STORAGE_TYPE_ALIASES
+                or target_type in STORAGE_TYPE_ALIASES
+            ),
+        })
+    return matches
+
+
+def _direct_storage_message(matches: list[dict[str, Any]]) -> str:
+    if not matches:
+        return "No client connects directly to a database or object store."
+    messages: list[str] = []
+    for match in matches:
+        message = (
+            "Client connects directly to Object Storage, bypassing the Upload Service."
+            if match["object_storage"]
+            else "Client connects directly to Database, bypassing the Upload Service."
+        )
+        if message not in messages:
+            messages.append(message)
+    return "; ".join(messages)
 
 
 def _parse_number(
@@ -79,10 +217,11 @@ def _parse_number(
 
 
 def effective_attributes(component: Component) -> dict[str, str]:
-    """Return the four simulation attributes, preserving valid stored values.
+    """Return simulation attributes, preserving valid stored values.
 
-    Invalid numeric strings are replaced by the per-type default. Unrelated
-    attributes are carried through unchanged. The component is not modified.
+    Invalid numeric strings are replaced by the per-type default. Validation
+    flags and other free-form attributes are carried through unchanged. The
+    component is not modified.
     """
 
     defaults = DEFAULT_ATTRIBUTES.get(_type_name(component), DEFAULT_ATTRIBUTES["service"])
@@ -126,6 +265,179 @@ def _capacity(attributes: dict[str, str]) -> float:
     return max(1.0, raw * _replicas(attributes))
 
 
+def _enum_text(value: Any) -> str:
+    return str(getattr(value, "value", value)).strip().lower()
+
+
+def _connection_text(connection: Any) -> str:
+    parts: list[str] = []
+    for key in ("label", "technology", "protocol", "type"):
+        value = getattr(connection, key, None)
+        if value:
+            parts.append(str(value))
+    return " ".join(parts).strip().lower()
+
+
+def _component_text(component: Component) -> str:
+    parts: list[str] = []
+    for value in (component.name, getattr(component, "technology", None), component.description):
+        if value:
+            parts.append(str(value))
+    parts.extend(effective_attributes(component).values())
+    return " ".join(parts).strip().lower()
+
+
+def _attr_text(attributes: dict[str, str], *keys: str) -> str:
+    return " ".join(
+        str(attributes.get(key) or "").strip().lower()
+        for key in keys
+    ).strip()
+
+
+def _has_truthy_flag(attributes: dict[str, str], *keys: str) -> bool:
+    for key in keys:
+        raw = attributes.get(key)
+        if isinstance(raw, str) and raw.strip().lower() in TRUTHY_VALUES:
+            return True
+    return False
+
+
+def _has_text_term(text: str, terms: tuple[str, ...]) -> bool:
+    return any(term in text for term in terms)
+
+
+def _is_durable(attributes: dict[str, str]) -> bool:
+    if _has_truthy_flag(attributes, "durable", "persisted", "persistent"):
+        return True
+    return _has_text_term(
+        _attr_text(attributes, "persistence", "durability"),
+        ("durable", "persist", "append"),
+    )
+
+
+def _is_transactional(attributes: dict[str, str], connection: Any) -> bool:
+    if _has_truthy_flag(attributes, "transaction", "transactions", "transactional", "atomic"):
+        return True
+    return _has_text_term(_connection_text(connection), ("transaction", "atomic"))
+
+
+def _requires_transaction(attributes: dict[str, str], connection: Any) -> bool:
+    """Only an explicit opt-in makes a write transactional-critical.
+
+    A standard API-to-database write is deliberately treated as safe by
+    default; the engine must not invent a critical data-loss risk from a plain
+    connection.
+    """
+    if _has_truthy_flag(attributes, "requires_transaction", "require_transaction"):
+        return True
+    return _has_text_term(_connection_text(connection), ("requires_transaction",))
+
+
+def _has_auth_mechanism(
+    source: Component, target: Component, connection: Any, auth_providers: list[str]
+) -> bool:
+    if auth_providers:
+        return True
+    if _has_text_term(_connection_text(connection), AUTH_TERMS):
+        return True
+    for component in (source, target):
+        attributes = effective_attributes(component)
+        if _has_truthy_flag(
+            attributes,
+            "jwt_validation",
+            "validate_jwt",
+            "authentication",
+            "auth_required",
+            "auth",
+        ):
+            return True
+        if _has_text_term(
+            _attr_text(
+                attributes,
+                "jwt_validation",
+                "validate_jwt",
+                "authentication",
+                "auth_mode",
+                "auth_provider",
+                "auth",
+            ),
+            AUTH_TERMS,
+        ):
+            return True
+    return False
+
+
+def _is_slow_process(component: Component) -> bool:
+    text = _component_text(component)
+    image_processing = (
+        _has_text_term(text, IMAGE_TERMS)
+        and _has_text_term(text, IMAGE_PROCESS_TERMS)
+    )
+    return image_processing or _has_text_term(text, EMAIL_TERMS)
+
+
+def _is_write_connection(connection: Any) -> bool:
+    return _has_text_term(_connection_text(connection), WRITE_TERMS)
+
+
+def _is_sync(connection: Any) -> bool:
+    return _enum_text(getattr(connection, "type", None)) == "sync"
+
+
+def _region(component: Component) -> str | None:
+    attributes = effective_attributes(component)
+    for key in ("region", "deployment_region", "location"):
+        value = attributes.get(key)
+        if value and value.strip():
+            return value.strip().lower()
+    return None
+
+
+def _group_region(component_id: str, groups: list[Any]) -> str | None:
+    """Infer a region from the first region-named group containing a component."""
+    for group in groups:
+        if component_id not in group.members:
+            continue
+        for text in (group.name, group.id):
+            match = _REGION_GROUP_PATTERN.search(text)
+            if match:
+                return match.group(0).strip().lower()
+    return None
+
+
+def _canonical_region(value: str | None) -> str | None:
+    """Normalize region labels for the simulation WAN check only.
+
+    Bare codes such as ``us`` are deliberately kept as-is; only separator
+    style and a trailing numbered instance suffix are folded away.
+    """
+    if value is None:
+        return None
+    text = _REGION_SEPARATOR_PATTERN.sub("-", value.strip().lower())
+    return _REGION_INSTANCE_PATTERN.sub("", text) or None
+
+
+def _count_attribute(attributes: dict[str, str], *keys: str) -> int:
+    for key in keys:
+        value = _parse_number(attributes.get(key), integer=True, minimum=0)
+        if value is not None:
+            return int(value)
+    return 0
+
+
+def _walk(start: str, adjacency: dict[str, list[str]]) -> set[str]:
+    seen: set[str] = set()
+    queue = deque([start])
+    while queue:
+        current = queue.popleft()
+        for nxt in adjacency.get(current, []):
+            if nxt not in seen:
+                seen.add(nxt)
+                queue.append(nxt)
+    seen.discard(start)
+    return seen
+
+
 def _round2(value: float) -> float:
     return round(float(value), 2)
 
@@ -149,8 +461,533 @@ def _topological_order(
     return ordered
 
 
+class _ValidationRecorder:
+    def __init__(self) -> None:
+        self.checks: list[ValidationCheck] = []
+
+    def add(
+        self,
+        *,
+        id: str,
+        tier: int,
+        rule: str,
+        severity: Literal["critical", "warning"],
+        title: str,
+        passed: bool,
+        message: str,
+        recommendation: str = "",
+        component_ids: list[str] | None = None,
+        connection_ids: list[str] | None = None,
+    ) -> None:
+        self.checks.append(
+            ValidationCheck(
+                id=id,
+                tier=tier,
+                tier_name=TIER_NAMES[tier],
+                rule=rule,
+                severity=severity,
+                status="pass" if passed else "fail",
+                title=title,
+                message=message,
+                recommendation=recommendation,
+                component_ids=component_ids or [],
+                connection_ids=connection_ids or [],
+            )
+        )
+
+
+def _validate(
+    request: SimulationRequest,
+    components: list[Component],
+    by_id: dict[str, Component],
+    outgoing: dict[str, list[str]],
+    incoming: dict[str, list[str]],
+    loads: dict[str, NodeLoad],
+    bottlenecks: list[Bottleneck],
+) -> ValidationSummary:
+    """Apply the five-tier principal-architect validation suite."""
+
+    recorder = _ValidationRecorder()
+    connections = list(request.current_architecture.connections or [])
+    types = {component.id: _type_name(component) for component in components}
+
+    def name(component_id: str) -> str:
+        component = by_id.get(component_id)
+        return component.name if component is not None else component_id
+
+    apis = [component.id for component in components if types[component.id] in API_TYPES]
+    databases = [component.id for component in components if types[component.id] == "database"]
+    object_storages = [
+        component.id for component in components if types[component.id] == "object_storage"
+    ]
+    queues = [component.id for component in components if types[component.id] == "message_queue"]
+    gateways = [component.id for component in components if types[component.id] == "api_gateway"]
+    auth_providers = [
+        component.id for component in components if types[component.id] == "auth_provider"
+    ]
+
+    # Tier 1 -- topology and routing. Traverse the React Flow-style edge list
+    # and resolve both endpoints back to node types; node properties alone are
+    # not enough to prove a bypass.
+    graph_nodes, graph_edges = _react_flow_graph(components, connections)
+    direct_storage = find_direct_storage_bypasses(graph_nodes, graph_edges)
+    recorder.add(
+        id="1.1",
+        tier=1,
+        rule="direct_storage_bypass",
+        severity="critical",
+        title="Direct storage bypass",
+        passed=not direct_storage,
+        message=_direct_storage_message(direct_storage),
+        recommendation="Route client traffic through an API or service layer.",
+        component_ids=sorted({
+            match["source"] for match in direct_storage
+        } | {
+            match["target"] for match in direct_storage
+        }),
+        connection_ids=[match["id"] for match in direct_storage if match["id"]],
+    )
+
+    orphaned_queues = [
+        queue_id
+        for queue_id in queues
+        if not any(types.get(node) == "worker" for node in _walk(queue_id, outgoing))
+    ]
+    recorder.add(
+        id="1.2",
+        tier=1,
+        rule="orphaned_queue",
+        severity="critical",
+        title="Orphaned message queue",
+        passed=not orphaned_queues,
+        message=(
+            "Every message queue has a downstream worker consumer."
+            if not orphaned_queues
+            else f"Queue(s) without a downstream worker: {', '.join(name(q) for q in orphaned_queues)}."
+        ),
+        recommendation="Connect each queue to at least one worker that consumes its messages.",
+        component_ids=orphaned_queues,
+    )
+
+    dead_ends = [
+        api_id
+        for api_id in apis
+        if not any(types.get(target) in SERVICE_DESTINATIONS for target in outgoing.get(api_id, []))
+    ]
+    recorder.add(
+        id="1.3",
+        tier=1,
+        rule="api_dead_end",
+        severity="critical",
+        title="API or service dead end",
+        passed=not dead_ends,
+        message=(
+            "Every API and service has a downstream data or service dependency."
+            if not dead_ends
+            else f"API/service node(s) without a valid outgoing dependency: {', '.join(name(a) for a in dead_ends)}."
+        ),
+        recommendation="Connect each API/service to a database, cache, queue or another service.",
+        component_ids=dead_ends,
+    )
+
+    uncached_storage = [
+        storage_id
+        for storage_id in object_storages
+        if not any(types.get(source) == "cdn" for source in incoming.get(storage_id, []))
+        and not _has_truthy_flag(effective_attributes(by_id[storage_id]), "cdn", "cdn_fronting")
+    ]
+    recorder.add(
+        id="1.4",
+        tier=1,
+        rule="missing_cdn",
+        severity="warning",
+        title="Missing CDN in front of object storage",
+        passed=not uncached_storage,
+        message=(
+            "Object storage is fronted by a CDN."
+            if not uncached_storage
+            else f"Object storage without a CDN: {', '.join(name(s) for s in uncached_storage)}."
+        ),
+        recommendation="Place a CDN in front of object storage serving static content.",
+        component_ids=uncached_storage,
+    )
+
+    # Tier 2 -- security and access.
+    unprotected_databases = [
+        connection
+        for connection in connections
+        if types.get(connection.from_) == "client" and types.get(connection.to) == "database"
+    ]
+    recorder.add(
+        id="2.1",
+        tier=2,
+        rule="unprotected_database",
+        severity="critical",
+        title="Unprotected database",
+        passed=not unprotected_databases,
+        message=(
+            "No client has a direct database connection."
+            if not unprotected_databases
+            else "; ".join(
+                f"Client {name(c.from_)!r} reaches database {name(c.to)!r} via {c.id!r}"
+                for c in unprotected_databases
+            )
+        ),
+        recommendation="Put an API/service boundary in front of every database.",
+        component_ids=sorted({c.from_ for c in unprotected_databases} | {c.to for c in unprotected_databases}),
+        connection_ids=[c.id for c in unprotected_databases],
+    )
+
+    missing_gateway = len(apis) > 1 and not gateways
+    recorder.add(
+        id="2.2",
+        tier=2,
+        rule="missing_api_gateway",
+        severity="warning",
+        title="Missing API gateway",
+        passed=not missing_gateway,
+        message=(
+            "An API gateway is present or only one API entry point exists."
+            if not missing_gateway
+            else f"{len(apis)} API/service nodes exist without an API gateway."
+        ),
+        recommendation="Add an API gateway for centralized routing, rate limiting and TLS termination.",
+        component_ids=apis if missing_gateway else [],
+    )
+
+    unauthenticated: list[Any] = []
+    for connection in connections:
+        if types.get(connection.from_) != "client" or types.get(connection.to) not in API_TYPES:
+            continue
+        source = by_id.get(connection.from_)
+        target = by_id.get(connection.to)
+        if source is None or target is None:
+            continue
+        if not _has_auth_mechanism(source, target, connection, auth_providers):
+            unauthenticated.append(connection)
+    recorder.add(
+        id="2.3",
+        tier=2,
+        rule="missing_auth_layer",
+        severity="critical",
+        title="No authentication layer",
+        passed=not unauthenticated,
+        message=(
+            "Client-to-API traffic has an authentication mechanism."
+            if not unauthenticated
+            else "; ".join(
+                f"{name(c.from_)!r} calls {name(c.to)!r} via {c.id!r} without auth"
+                for c in unauthenticated
+            )
+        ),
+        recommendation="Add an auth provider or set an explicit jwt_validation flag on the API.",
+        component_ids=sorted({c.to for c in unauthenticated}),
+        connection_ids=[c.id for c in unauthenticated],
+    )
+
+    # Tier 3 -- performance and scaling.
+    overflows: list[str] = []
+    overflow_components: list[str] = []
+    for bottleneck in bottlenecks:
+        load = loads.get(bottleneck.component_id)
+        if load is None:
+            continue
+        overflow_components.append(bottleneck.component_id)
+        overflows.append(
+            f"{bottleneck.component_name} current_load {load.load_rps:.2f} RPS exceeds "
+            f"max_throughput {load.capacity_rps:.2f} RPS"
+        )
+    recorder.add(
+        id="3.1",
+        tier=3,
+        rule="throughput_overflow",
+        severity="critical",
+        title="Throughput overflow",
+        passed=not overflows,
+        message=(
+            "No node exceeds its maximum throughput."
+            if not overflows
+            else "; ".join(overflows)
+        ),
+        recommendation="Raise capacity_rps or add replicas to every overflowing node.",
+        component_ids=overflow_components,
+    )
+
+    backpressure: list[str] = []
+    backpressure_components: list[str] = []
+    for queue_id in queues:
+        consumer_ids = [
+            node for node in _walk(queue_id, outgoing) if types.get(node) == "worker"
+        ]
+        if not consumer_ids:
+            continue
+        consumption = sum(
+            _capacity(effective_attributes(by_id[worker_id])) for worker_id in consumer_ids
+        )
+        incoming_rps = loads[queue_id].load_rps if queue_id in loads else 0.0
+        if incoming_rps > consumption + 1e-6:
+            backpressure_components.append(queue_id)
+            backpressure.append(
+                f"Queue {name(queue_id)!r} receives {incoming_rps:.2f} RPS but its workers "
+                f"consume {consumption:.2f} RPS"
+            )
+    recorder.add(
+        id="3.2",
+        tier=3,
+        rule="queue_backpressure",
+        severity="critical",
+        title="Queue backpressure",
+        passed=not backpressure,
+        message=(
+            "Queue ingestion stays within worker consumption capacity."
+            if not backpressure
+            else "; ".join(backpressure)
+        ),
+        recommendation="Add worker replicas or raise worker capacity_rps to match queue ingress.",
+        component_ids=backpressure_components,
+    )
+
+    single_replicas = [
+        node_id
+        for node_id in apis + databases
+        if node_id in loads
+        and _replicas(effective_attributes(by_id[node_id])) == 1
+        and loads[node_id].load_rps >= HIGH_RPS_THRESHOLD
+    ]
+    recorder.add(
+        id="3.3",
+        tier=3,
+        rule="single_replica_hot_path",
+        severity="warning",
+        title="Single point of failure on hot path",
+        passed=not single_replicas,
+        message=(
+            "No API or database runs on a single replica at high RPS."
+            if not single_replicas
+            else "; ".join(
+                f"{name(node_id)} has 1 replica at {loads[node_id].load_rps:.2f} RPS"
+                for node_id in single_replicas
+            )
+        ),
+        recommendation="Scale hot-path nodes horizontally with multiple replicas.",
+        component_ids=single_replicas,
+    )
+
+    blocking = [
+        connection
+        for connection in connections
+        if types.get(connection.from_) in API_TYPES
+        and connection.to in by_id
+        and _is_slow_process(by_id[connection.to])
+        and _is_sync(connection)
+    ]
+    recorder.add(
+        id="3.4",
+        tier=3,
+        rule="synchronous_slow_process",
+        severity="warning",
+        title="Synchronous slow-process call",
+        passed=not blocking,
+        message=(
+            "Slow processes are separated from request paths by a queue."
+            if not blocking
+            else "; ".join(
+                f"{name(c.from_)!r} calls slow process {name(c.to)!r} via {c.id!r}"
+                for c in blocking
+            )
+        ),
+        recommendation="Publish work to a message queue instead of calling image/email work synchronously.",
+        component_ids=sorted({c.from_ for c in blocking} | {c.to for c in blocking}),
+        connection_ids=[c.id for c in blocking],
+    )
+
+    # Tier 4 -- data and consistency.
+    saturated: list[str] = []
+    saturated_components: list[str] = []
+    for database_id in databases:
+        attributes = effective_attributes(by_id[database_id])
+        explicit_write = _parse_number(
+            attributes.get("write_rps") or attributes.get("writes_per_second"), minimum=0
+        )
+        if explicit_write is not None:
+            write_rps = explicit_write
+        else:
+            writes = [
+                connection
+                for connection in connections
+                if connection.to == database_id and _is_write_connection(connection)
+            ]
+            write_rps = loads[database_id].load_rps if writes and database_id in loads else 0.0
+        has_read_replicas = (
+            _count_attribute(attributes, "read_replicas", "replica_reads") > 1
+            or _has_truthy_flag(attributes, "read_replicas")
+        )
+        has_cache = any(types.get(component_id) == "cache" for component_id in by_id)
+        if write_rps > WRITE_RPS_THRESHOLD and not (has_read_replicas or has_cache):
+            saturated_components.append(database_id)
+            saturated.append(
+                f"Database {name(database_id)!r} takes {write_rps:.2f} write RPS without "
+                "read replicas or a cache"
+            )
+    recorder.add(
+        id="4.1",
+        tier=4,
+        rule="read_write_imbalance",
+        severity="warning",
+        title="Read/write imbalance",
+        passed=not saturated,
+        message=(
+            "Database write load is protected by replicas or caching."
+            if not saturated
+            else "; ".join(saturated)
+        ),
+        recommendation="Add read replicas or a cache in front of high-write databases.",
+        component_ids=saturated_components,
+    )
+
+    data_loss: list[str] = []
+    data_loss_components: list[str] = []
+    data_loss_connections: list[str] = []
+    for queue_id in queues:
+        if not _is_durable(effective_attributes(by_id[queue_id])):
+            data_loss_components.append(queue_id)
+            data_loss.append(f"Queue {name(queue_id)!r} has no durable flag")
+    for connection in connections:
+        if (
+            types.get(connection.from_) not in API_TYPES
+            or types.get(connection.to) != "database"
+            or not _is_write_connection(connection)
+        ):
+            continue
+        source_attributes = effective_attributes(by_id[connection.from_])
+        target_attributes = effective_attributes(by_id[connection.to])
+        requires_transaction = (
+            _requires_transaction(source_attributes, connection)
+            or _requires_transaction(target_attributes, connection)
+        )
+        if requires_transaction and not (
+            _is_transactional(source_attributes, connection)
+            or _is_transactional(target_attributes, connection)
+        ):
+            data_loss_components.extend([connection.from_, connection.to])
+            data_loss_connections.append(connection.id)
+            data_loss.append(
+                f"Write {connection.id!r} from {name(connection.from_)!r} to "
+                f"{name(connection.to)!r} requires a transaction but has none"
+            )
+    recorder.add(
+        id="4.2",
+        tier=4,
+        rule="data_loss_risk",
+        severity="critical",
+        title="Data loss risk",
+        passed=not data_loss,
+        message=(
+            "Queues are durable and API writes use transactions."
+            if not data_loss
+            else "; ".join(data_loss)
+        ),
+        recommendation="Set durable=true on queues and transaction=true on API-to-database writes.",
+        component_ids=sorted(set(data_loss_components)),
+        connection_ids=data_loss_connections,
+    )
+
+    # Tier 5 -- network and infrastructure.
+    cross_region: list[str] = []
+    cross_region_connections: list[str] = []
+    for connection in connections:
+        if not _is_sync(connection):
+            continue
+        source = by_id.get(connection.from_)
+        target = by_id.get(connection.to)
+        if source is None or target is None:
+            continue
+        source_region = _region(source)
+        target_region = _region(target)
+        if source_region and target_region and source_region != target_region:
+            cross_region_connections.append(connection.id)
+            cross_region.append(
+                f"{name(connection.from_)!r} in {source_region} synchronously calls "
+                f"{name(connection.to)!r} in {target_region}"
+            )
+    recorder.add(
+        id="5.1",
+        tier=5,
+        rule="cross_region_sync_call",
+        severity="warning",
+        title="Cross-region synchronous call",
+        passed=not cross_region,
+        message=(
+            "No synchronous calls cross region boundaries."
+            if not cross_region
+            else "; ".join(cross_region)
+        ),
+        recommendation="Use asynchronous replication or collocate synchronous dependencies in one region.",
+        component_ids=sorted({c.from_ for c in connections if c.id in cross_region_connections} | {
+            c.to for c in connections if c.id in cross_region_connections
+        }),
+        connection_ids=cross_region_connections,
+    )
+
+    client_api_targets: dict[str, set[str]] = {}
+    for connection in connections:
+        if types.get(connection.from_) == "client" and types.get(connection.to) in API_TYPES:
+            client_api_targets.setdefault(connection.to, set()).add(connection.from_)
+    unprotected_apis: list[str] = []
+    for api_id, sources in client_api_targets.items():
+        high_traffic = loads.get(api_id) is not None and loads[api_id].load_rps >= HIGH_RPS_THRESHOLD
+        if len(sources) <= 1 and not high_traffic:
+            continue
+        upstream = _walk(api_id, incoming)
+        if not any(types.get(node) == "load_balancer" for node in upstream):
+            unprotected_apis.append(api_id)
+    recorder.add(
+        id="5.2",
+        tier=5,
+        rule="missing_load_balancer",
+        severity="critical",
+        title="Missing load balancer",
+        passed=not unprotected_apis,
+        message=(
+            "Client traffic to APIs is balanced or below the single-entry threshold."
+            if not unprotected_apis
+            else "; ".join(
+                f"{name(api_id)!r} receives client traffic from {len(client_api_targets[api_id])} "
+                f"client(s) at {loads[api_id].load_rps:.2f} RPS without a load balancer"
+                for api_id in unprotected_apis
+            )
+        ),
+        recommendation="Place a load_balancer in front of APIs receiving multiple clients or high traffic.",
+        component_ids=unprotected_apis,
+    )
+
+    checks = recorder.checks
+    critical_checks = [check for check in checks if check.severity == "critical"]
+    warning_checks = [check for check in checks if check.severity == "warning"]
+    critical_passed = sum(1 for check in critical_checks if check.status == "pass")
+    critical_failed = len(critical_checks) - critical_passed
+    warning_failed = sum(1 for check in warning_checks if check.status == "fail")
+    critical_ratio = (
+        100.0 * critical_passed / len(critical_checks) if critical_checks else 100.0
+    )
+    warning_penalty = min(
+        MAX_HEALTH_WARNING_PENALTY, HEALTH_WARNING_PENALTY * warning_failed
+    )
+    health_score = int(max(0, min(100, round(critical_ratio - warning_penalty))))
+
+    return ValidationSummary(
+        health_score=health_score,
+        critical_total=len(critical_checks),
+        critical_passed=critical_passed,
+        critical_failed=critical_failed,
+        warning_total=len(warning_checks),
+        warning_failed=warning_failed,
+        checks=checks,
+    )
+
+
 def simulate(request: SimulationRequest) -> SimulationResult:
-    """Run one deterministic traffic pass over the draft."""
+    """Run a bounded discrete-time traffic simulation over the draft."""
 
     draft = request.current_architecture
     components = list(draft.components)
@@ -159,19 +996,172 @@ def simulate(request: SimulationRequest) -> SimulationResult:
     known = set(component_ids)
     outgoing: dict[str, list[str]] = {component_id: [] for component_id in component_ids}
     incoming: dict[str, list[str]] = {component_id: [] for component_id in component_ids}
+    edge_id: dict[tuple[str, str], str] = {}
     for connection in draft.connections:
         source, target = connection.from_, connection.to
         if source in known and target in known:
             outgoing[source].append(target)
             incoming[target].append(source)
+            edge_id[(source, target)] = connection.id
 
     ingress = [component_id for component_id in component_ids if not incoming[component_id]]
     if not ingress:
         ingress = list(component_ids)
     share = request.peak_rps / len(ingress)
-    loads = {component_id: 0.0 for component_id in component_ids}
-    for component_id in ingress:
-        loads[component_id] += share
+
+    tick_seconds = max(1, math.ceil(request.duration_s / MAX_TIME_SERIES_TICKS))
+    ticks = math.ceil(request.duration_s / tick_seconds)
+    order = _topological_order(component_ids, outgoing, incoming)
+    index = {component_id: position for position, component_id in enumerate(component_ids)}
+    count = len(component_ids)
+
+    names = [component.name for component in components]
+    kinds = [_type_name(component) for component in components]
+    attributes = [effective_attributes(component) for component in components]
+    capacities = [_capacity(attributes[i]) for i in range(count)]
+    replicas = [_replicas(attributes[i]) for i in range(count)]
+    unit_costs = [_unit_cost(attributes[i]) for i in range(count)]
+    hourly_costs = [unit_costs[i] * replicas[i] for i in range(count)]
+    total_hourly_cost = sum(hourly_costs)
+    base_latencies = [_latency(attributes[i]) for i in range(count)]
+    is_queue = [kind == "message_queue" for kind in kinds]
+    max_buffers = [
+        _parse_number(attributes[i].get("max_buffer_size")) or MAX_BUFFER_SIZE_DEFAULT
+        for i in range(count)
+    ]
+    worker_capacities: list[float] = []
+    for i, component_id in enumerate(component_ids):
+        if not is_queue[i]:
+            worker_capacities.append(0.0)
+            continue
+        drain = sum(
+            capacities[index[target]]
+            for target in outgoing[component_id]
+            if kinds[index[target]] == "worker"
+        )
+        worker_capacities.append(drain if drain > 0 else capacities[i])
+
+    groups = list(draft.groups or [])
+    regions: list[str | None] = []
+    for component in components:
+        explicit = _region(component)
+        raw_region = (
+            explicit if explicit is not None else _group_region(component.id, groups)
+        )
+        regions.append(_canonical_region(raw_region))
+    cross_region_incoming = [0] * count
+    for i, component_id in enumerate(component_ids):
+        for source in incoming[component_id]:
+            source_region = regions[index[source]]
+            target_region = regions[i]
+            if source_region and target_region and source_region != target_region:
+                cross_region_incoming[i] += 1
+
+    incoming_rps = [0.0] * count
+    queue_depth = [0.0] * count
+    dropped_requests = [0.0] * count
+    total_dropped_requests = 0.0
+    max_load = [0.0] * count
+    max_latency = [0.0] * count
+    max_utilization = [0.0] * count
+    max_queue_depth = [0.0] * count
+    series_load: list[list[float]] = [[] for _ in range(count)]
+    series_latency: list[list[float]] = [[] for _ in range(count)]
+    series_queue_depth: list[list[float]] = [[] for _ in range(count)]
+    series_utilization: list[list[float]] = [[] for _ in range(count)]
+    series_failed: list[list[bool]] = [[] for _ in range(count)]
+    failed_prev: set[str] = set()
+    overflow_reported: set[str] = set()
+    tick_events: list[_TickEvent] = []
+    any_failed_by_capacity = False
+
+    for tick in range(ticks):
+        t_s = min(float((tick + 1) * tick_seconds), float(request.duration_s))
+        incoming_rps = [0.0] * count
+        for component_id in ingress:
+            incoming_rps[index[component_id]] += share
+        failed_now: set[str] = set()
+        for component_id in order:
+            i = index[component_id]
+            load = incoming_rps[i]
+            capacity = capacities[i]
+            utilization = min(load / capacity, 100.0)
+            failed = utilization > 1.0
+            if failed:
+                failed_now.add(component_id)
+                any_failed_by_capacity = True
+
+            if is_queue[i]:
+                depth = max(
+                    0.0, queue_depth[i] + (load - worker_capacities[i]) * tick_seconds
+                )
+                if depth > max_buffers[i]:
+                    overflow = depth - max_buffers[i]
+                    dropped_requests[i] += overflow
+                    total_dropped_requests += overflow
+                    if (
+                        component_id not in overflow_reported
+                        and len(tick_events) < MAX_TICK_EVENTS
+                    ):
+                        tick_events.append((
+                            t_s,
+                            "error",
+                            component_id,
+                            None,
+                            f"{names[i]}: DROPPED_REQUESTS - buffer overflow of "
+                            f"{overflow:.2f} messages at t={t_s:.0f}s.",
+                        ))
+                        overflow_reported.add(component_id)
+                    depth = max_buffers[i]
+                queue_depth[i] = depth
+
+            dropped = 0.0
+            if load > capacity:
+                dropped = load - capacity
+                dropped_requests[i] += dropped * tick_seconds
+                total_dropped_requests += dropped * tick_seconds
+                forwarded = capacity
+            else:
+                forwarded = load
+            if failed:
+                forwarded = 0.0
+
+            rho = min(utilization, 0.99)
+            latency = base_latencies[i] * (1 + rho / (1 - rho + KINGMAN_EPSILON))
+            if utilization > CONTENTION_UTILIZATION_THRESHOLD:
+                latency = max(latency, base_latencies[i] * CONTENTION_MIN_MULTIPLIER)
+            latency = min(
+                latency + WAN_LATENCY_PENALTY_MS * cross_region_incoming[i],
+                QUEUE_INSTABILITY_CAP_MS,
+            )
+
+            series_load[i].append(_round2(load))
+            series_latency[i].append(_round2(latency))
+            series_queue_depth[i].append(_round2(queue_depth[i]))
+            series_utilization[i].append(_round2(utilization))
+            series_failed[i].append(failed)
+            max_load[i] = max(max_load[i], load)
+            max_latency[i] = max(max_latency[i], latency)
+            max_utilization[i] = max(max_utilization[i], utilization)
+            max_queue_depth[i] = max(max_queue_depth[i], queue_depth[i])
+
+            targets = outgoing[component_id]
+            if targets and forwarded:
+                per_target = forwarded / len(targets)
+                for target in targets:
+                    if target in failed_prev:
+                        if len(tick_events) < MAX_TICK_EVENTS:
+                            tick_events.append((
+                                t_s,
+                                "error",
+                                target,
+                                edge_id.get((component_id, target)),
+                                f"503 from {names[i]} to {names[index[target]]}: "
+                                "target circuit breaker open; request rejected.",
+                            ))
+                        continue
+                    incoming_rps[index[target]] += per_target
+        failed_prev = failed_now
 
     node_loads: list[NodeLoad] = []
     bottlenecks: list[Bottleneck] = []
@@ -185,39 +1175,28 @@ def simulate(request: SimulationRequest) -> SimulationResult:
             ),
         )
     ]
-    total_dropped = 0.0
-    total_hourly_cost = 0.0
-
-    for component_id in _topological_order(component_ids, outgoing, incoming):
-        component = by_id[component_id]
-        attributes = effective_attributes(component)
-        capacity = _capacity(attributes)
-        replicas = _replicas(attributes)
-        unit_cost = _unit_cost(attributes)
-        hourly_cost = unit_cost * replicas
-        total_hourly_cost += hourly_cost
-        load = loads[component_id]
-        utilization = load / capacity
-        bottleneck = utilization > 1
-        dropped = load - capacity if bottleneck else 0.0
-        forwarded = capacity if bottleneck else load
-        total_dropped += dropped
+    for i, component_id in enumerate(component_ids):
+        load = max_load[i]
+        capacity = capacities[i]
+        utilization = max_utilization[i]
+        bottleneck = utilization > 1.0
+        dropped = dropped_requests[i] / request.duration_s
         node_loads.append(
             NodeLoad(
                 component_id=component_id,
-                name=component.name,
-                type=_type_name(component),
+                name=names[i],
+                type=kinds[i],
                 load_rps=_round2(load),
                 capacity_rps=_round2(capacity),
                 utilization=_round2(utilization),
                 bottleneck=bottleneck,
-                replicas=replicas,
-                latency_ms=_round2(_latency(attributes)),
-                hourly_cost_usd=_round2(hourly_cost),
+                replicas=replicas[i],
+                latency_ms=_round2(max_latency[i]),
+                hourly_cost_usd=_round2(hourly_costs[i]),
             )
         )
         if bottleneck:
-            name = component.name
+            name = names[i]
             events.append(
                 SimulationEvent(
                     t_s=0.0,
@@ -229,15 +1208,14 @@ def simulate(request: SimulationRequest) -> SimulationResult:
                     ),
                 )
             )
-            kind = _type_name(component)
-            if kind == "database":
+            if kinds[i] == "database":
                 recommendation = (
                     f"Scale {name} (add read replicas or a cache in front of it) and raise "
                     "capacity_rps before accepting this traffic."
                 )
             else:
                 recommendation = (
-                    f"Add replicas or raise capacity_rps on {name}: {replicas} replica(s) "
+                    f"Add replicas or raise capacity_rps on {name}: {replicas[i]} replica(s) "
                     f"currently provide {capacity:.2f} RPS of effective capacity."
                 )
             bottlenecks.append(
@@ -249,32 +1227,74 @@ def simulate(request: SimulationRequest) -> SimulationResult:
                     recommendation=recommendation,
                 )
             )
-        targets = outgoing[component_id]
-        if targets and forwarded:
-            per_target = forwarded / len(targets)
-            for target in targets:
-                loads[target] += per_target
 
-    ok = not bottlenecks
+    load_by_id = {load.component_id: load for load in node_loads}
+    validation = _validate(
+        request, components, by_id, outgoing, incoming, load_by_id, bottlenecks
+    )
+    for check in validation.checks:
+        if check.status != "fail":
+            continue
+        events.append(
+            SimulationEvent(
+                t_s=0.0,
+                severity="error" if check.severity == "critical" else "warning",
+                component_id=check.component_ids[0] if check.component_ids else None,
+                connection_id=check.connection_ids[0] if check.connection_ids else None,
+                message=f"[{check.id}] {check.title}: {check.message}",
+            )
+        )
+    for t_s, severity, component_id, connection_id, message in tick_events:
+        events.append(
+            SimulationEvent(
+                t_s=t_s,
+                severity=severity,
+                component_id=component_id,
+                connection_id=connection_id,
+                message=message,
+            )
+        )
+
+    ok = validation.critical_failed == 0 and not any_failed_by_capacity
     events.append(
         SimulationEvent(
             t_s=float(request.duration_s),
             severity="info",
             message=(
                 f"Simulation finished: {len(bottlenecks)} bottleneck(s), "
-                f"{total_dropped:.2f} RPS dropped."
+                f"{total_dropped_requests / request.duration_s:.2f} RPS dropped, "
+                f"{validation.critical_passed}/{validation.critical_total} critical check(s) passed, "
+                f"{validation.warning_failed} warning(s)."
             ),
         )
+    )
+    time_series = SimulationTimeSeries(
+        tick_seconds=tick_seconds,
+        ticks=ticks,
+        nodes=[
+            NodeTimeSeries(
+                component_id=component_ids[i],
+                name=names[i],
+                load_rps=series_load[i],
+                latency_ms=series_latency[i],
+                queue_depth=series_queue_depth[i],
+                utilization=series_utilization[i],
+                failed=series_failed[i],
+            )
+            for i in range(count)
+        ],
     )
     return SimulationResult(
         ok=ok,
         peak_rps=request.peak_rps,
         duration_s=request.duration_s,
-        total_dropped_rps=_round2(total_dropped),
+        total_dropped_rps=_round2(total_dropped_requests / request.duration_s),
         estimated_cost_usd=_round2(total_hourly_cost * request.duration_s / 3600),
         node_loads=node_loads,
         events=events,
         bottlenecks=bottlenecks,
+        validation=validation,
+        time_series=time_series,
     )
 
 

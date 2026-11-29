@@ -240,6 +240,106 @@ describe('layoutArchitecture', () => {
     expect(note?.message).toContain('skipped');
   });
 
+  it('lays clients, edge, services and data out from left to right', async () => {
+    const { result } = await layout('full_coverage_architecture');
+    const x = (id: string): number => {
+      const node = result.nodes.find((item) => item.id === id);
+      expect(node).toBeDefined();
+      return node?.absoluteX ?? Number.POSITIVE_INFINITY;
+    };
+
+    expect(x('cmp_web_client')).toBeLessThan(x('cmp_edge_cdn'));
+    expect(x('cmp_edge_cdn')).toBeLessThan(x('cmp_gateway'));
+    expect(x('cmp_gateway')).toBeLessThan(x('cmp_api'));
+    expect(x('cmp_api')).toBeLessThan(x('cmp_db'));
+  });
+
+  it('labels region groups with canonical names and keeps their parentNode membership', async () => {
+    const draft: ArchitectureDraft = {
+      title: 'Multi-region system',
+      summary: '',
+      requirements: [],
+      components: [
+        { id: 'cmp_client', name: 'Client', type: 'client', description: '', assumed: false },
+        { id: 'cmp_api', name: 'API', type: 'service', description: '', assumed: false },
+        { id: 'cmp_db', name: 'Database', type: 'database', description: '', assumed: false },
+      ],
+      connections: [
+        { id: 'cnx_client_api', from: 'cmp_client', to: 'cmp_api', label: 'call', type: 'sync', assumed: false },
+        { id: 'cnx_api_db', from: 'cmp_api', to: 'cmp_db', label: 'write', type: 'sync', assumed: false },
+      ],
+      groups: [
+        {
+          id: 'grp_us', name: 'US-East Region', description: '', assumed: false,
+          members: ['cmp_api'], requirement_refs: [],
+        },
+        {
+          id: 'grp_eu', name: 'eu-west-1', description: '', assumed: false,
+          members: ['cmp_db'], requirement_refs: [],
+        },
+      ],
+      assumptions: [],
+      flags: [],
+    };
+
+    const result = await layoutArchitecture(draft);
+    const byId = new Map(result.nodes.map((node) => [node.id, node]));
+
+    expect(byId.get('grp_us')?.group?.name).toBe('US-East Region (us-east-1)');
+    expect(byId.get('grp_eu')?.group?.name).toBe('EU-West Region (eu-west-1)');
+    expect(byId.get('cmp_api')?.parentId).toBe('grp_us');
+    expect(byId.get('cmp_db')?.parentId).toBe('grp_eu');
+    expect(byId.get('cmp_client')?.parentId).toBeNull();
+  });
+
+  it('places region-tagged write nodes in their region box and flags cross-region edges', async () => {
+    const draft: ArchitectureDraft = {
+      title: 'Global replication',
+      summary: '',
+      requirements: [],
+      components: [
+        { id: 'cmp_client', name: 'Client', type: 'client', description: '', assumed: false },
+        {
+          id: 'cmp_us_writes', name: 'US-East Database Writes', type: 'service', description: '',
+          assumed: false, attributes: { region: 'us-east-1' },
+        },
+        {
+          id: 'cmp_us_db', name: 'US-East Database', type: 'database', description: '',
+          assumed: false, attributes: { region: 'us-east-1' },
+        },
+        {
+          id: 'cmp_eu_db', name: 'EU-West Database', type: 'database', description: '',
+          assumed: false, attributes: { region: 'eu-west-1' },
+        },
+      ],
+      connections: [
+        { id: 'cnx_client_writes', from: 'cmp_client', to: 'cmp_us_writes', label: 'write', type: 'sync', assumed: false },
+        { id: 'cnx_local_replica', from: 'cmp_us_writes', to: 'cmp_us_db', label: 'local write', type: 'sync', assumed: false },
+        { id: 'cnx_global_replica', from: 'cmp_us_writes', to: 'cmp_eu_db', label: 'replicate', type: 'async', assumed: false },
+      ],
+      groups: [
+        {
+          id: 'grp_us', name: 'US-East Region', description: '', assumed: false,
+          members: ['cmp_us_db'], requirement_refs: [],
+        },
+        {
+          id: 'grp_eu', name: 'EU-West Region', description: '', assumed: false,
+          members: ['cmp_eu_db'], requirement_refs: [],
+        },
+      ],
+      assumptions: [],
+      flags: [],
+    };
+
+    const result = await layoutArchitecture(draft);
+    const byId = new Map(result.nodes.map((node) => [node.id, node]));
+
+    expect(byId.get('cmp_us_writes')?.parentId).toBe('grp_us');
+    expect(byId.get('cmp_us_writes')?.absoluteY).toBeGreaterThan(byId.get('grp_us')?.absoluteY ?? 0);
+    expect(result.edges.find((edge) => edge.id === 'cnx_local_replica')?.crossRegion).toBe(false);
+    expect(result.edges.find((edge) => edge.id === 'cnx_global_replica')?.crossRegion).toBe(true);
+  });
+
   it('keeps coordinates out of the draft and inside LayoutResult only', async () => {
     const { draft, result } = await layout('small_architecture');
     const draftKeys: string[] = [];

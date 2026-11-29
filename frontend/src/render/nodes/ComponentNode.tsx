@@ -32,6 +32,7 @@ export interface ComponentNodeData extends Record<string, unknown> {
   theme: 'light' | 'dark';
   connectedToSelection?: boolean;
   bottleneck?: boolean;
+  failed?: boolean;
 }
 
 export type ComponentFlowNode = Node<ComponentNodeData, 'component'>;
@@ -63,29 +64,34 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
   const accent = accentFor(component.type, theme);
   const severity = worstSeverity(issues);
   const Icon = TYPE_ICONS[component.type];
+  const alerted = data.bottleneck === true || data.failed === true;
 
   return (
     <div
       className={cn(
         'component-node group relative flex h-full w-full items-stretch overflow-hidden rounded-lg border text-white shadow-[0_12px_36px_-18px_rgba(0,0,0,0.95)] backdrop-blur-xl transition-all',
-        'border-[color-mix(in_srgb,var(--component-accent)_58%,var(--color-zinc-700))] bg-[color-mix(in_srgb,var(--component-accent)_8%,var(--color-zinc-900))]',
+        'bg-zinc-900 border border-zinc-800 rounded-lg text-white text-sm p-4 min-w-[150px]',
         component.assumed && 'assumed border-dashed',
         data.connectedToSelection && 'connected-to-selection ring-2 ring-indigo-400/70',
+        data.failed === true && 'telemetry-failed',
       )}
       data-testid="component-node"
       data-component-id={component.id}
       data-type={component.type}
       data-severity={severity ?? ''}
       data-bottleneck={data.bottleneck ? '1' : undefined}
+      data-failed={data.failed === true ? '1' : undefined}
       role="group"
       aria-label={`${component.name}, ${typeLabel(component.type)}, ${
         component.technology ?? 'no technology'
-      }${data.bottleneck ? ', bottleneck' : ''}`}
+      }${data.bottleneck ? ', bottleneck' : ''}${data.failed === true ? ', failed' : ''}`}
       style={{
         width: node.width,
         height: node.height,
+        minWidth: node.width,
+        minHeight: node.height,
         '--component-accent': accent,
-        ...(data.bottleneck ? {
+        ...(alerted ? {
           borderColor: '#ef4444',
           background: 'rgba(127,29,29,0.55)',
           boxShadow: '0 0 0 2px rgba(239,68,68,0.75), 0 0 28px rgba(239,68,68,0.35)',
@@ -106,17 +112,17 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
       />
 
       <span
-        className="component-icon ml-3.5 mt-auto mb-auto grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.05] backdrop-blur"
+        className="component-icon grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.05] backdrop-blur"
         style={{ color: accent }}
         aria-hidden="true"
       >
         <Icon className="h-4 w-4" strokeWidth={1.8} />
       </span>
-      <div className="component-body flex min-w-0 flex-1 flex-col justify-center gap-2 py-3 pl-3.5 pr-4">
-        <div className="component-name overflow-hidden text-[14px] font-semibold leading-tight tracking-tight text-zinc-50" title={component.name}>
+      <div className="component-body flex min-w-0 flex-1 flex-col justify-center gap-2 pl-3">
+        <div className="component-name overflow-hidden text-sm font-semibold leading-tight tracking-tight text-white" title={component.name}>
           {component.name}
         </div>
-        <div className="component-meta flex min-w-0 items-center gap-2 text-[10px]">
+        <div className="component-meta flex min-w-0 items-center gap-2 text-xs text-zinc-400">
           <span className="component-type shrink-0 font-medium capitalize text-zinc-400">{typeLabel(component.type)}</span>
           {component.technology !== null && component.technology !== undefined ? (
             <span className="component-tech overflow-hidden text-ellipsis whitespace-nowrap text-zinc-500" title={component.technology}>

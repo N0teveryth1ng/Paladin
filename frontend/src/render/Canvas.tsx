@@ -16,6 +16,7 @@ import {
   type Connection as FlowConnection,
 } from '@xyflow/react';
 
+import type { CanvasGraphSnapshot } from '../api/types';
 import type { ThemeName } from '../app/modes';
 import type { LayoutNode, LayoutResult } from '../layout/layoutTypes';
 import type { DisplayIssue } from '../types/issues';
@@ -23,11 +24,16 @@ import { issuesFor } from '../types/issues';
 import { ComponentNode } from './nodes/ComponentNode';
 import { GroupNode } from './nodes/GroupNode';
 import type { Selection } from './selection';
-import { ArchitectureEdge, type ArchitectureFlowEdge } from './edges/ArchitectureEdge';
+import { ArchitectureEdge, CROSS_REGION_COLOR, type ArchitectureFlowEdge } from './edges/ArchitectureEdge';
 
 export type SelectionKind = 'component' | 'group' | 'edge';
 const EMPTY_POSITIONS: Record<string, { x: number; y: number }> = {};
 const EMPTY_BOTTLENECK_IDS: string[] = [];
+const EMPTY_TELEMETRY: { tick: number; playing: boolean; failedNodeIds: string[] } = {
+  tick: 0,
+  playing: false,
+  failedNodeIds: [],
+};
 
 const nodeTypes = {
   component: ComponentNode,
@@ -35,7 +41,8 @@ const nodeTypes = {
 } as unknown as NodeTypes;
 
 const edgeTypes = {
-  architecture: ArchitectureEdge,
+  smoothstep: ArchitectureEdge,
+  step: ArchitectureEdge,
 } as unknown as EdgeTypes;
 
 export interface CanvasProps {
@@ -51,6 +58,7 @@ export interface CanvasProps {
   positions?: Record<string, { x: number; y: number }>;
   selection?: Selection;
   bottleneckIds?: string[];
+  telemetry?: { tick: number; playing: boolean; failedNodeIds: string[] };
   onSelect: (kind: SelectionKind, id: string) => void;
   onClearSelection: () => void;
   onPositionChange?: (id: string, position: { x: number; y: number }) => void;
@@ -60,6 +68,8 @@ export interface CanvasProps {
   onDeleteMany?: (selections: Array<Exclude<Selection, null>>) => void;
   onDuplicate?: (ids: string[]) => void;
   onAlign?: (mode: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distribute-h' | 'distribute-v', ids: string[]) => void;
+  onGraphSnapshot?: (snapshot: CanvasGraphSnapshot) => void;
+  clearNonce?: number;
   onReady: () => void;
 }
 
@@ -84,6 +94,7 @@ function CanvasInner({
   positions = EMPTY_POSITIONS,
   selection = null,
   bottleneckIds = EMPTY_BOTTLENECK_IDS,
+  telemetry = EMPTY_TELEMETRY,
   onSelect,
   onClearSelection,
   onPositionChange = () => {},
@@ -93,6 +104,8 @@ function CanvasInner({
   onDeleteMany = () => {},
   onDuplicate = () => {},
   onAlign = () => {},
+  onGraphSnapshot = () => {},
+  clearNonce = 0,
   onReady,
 }: CanvasProps) {
   const [initialised, setInitialised] = useState(false);
@@ -104,6 +117,8 @@ function CanvasInner({
   const { getViewport, zoomTo, fitView, setCenter } = useReactFlow();
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
+  const onGraphSnapshotRef = useRef(onGraphSnapshot);
+  onGraphSnapshotRef.current = onGraphSnapshot;
 
   const handleWheel = useCallback((event: ReactWheelEvent<HTMLDivElement>) => {
     if (locked || event.ctrlKey || event.metaKey) return;
@@ -149,35 +164,39 @@ function CanvasInner({
     : undefined;
   const selectedEndpointIds = new Set(selectedEdge ? [selectedEdge.from, selectedEdge.to] : []);
   const bottleneckSet = useMemo(() => new Set(bottleneckIds), [bottleneckIds]);
+  const failedSet = useMemo(() => new Set(telemetry.failedNodeIds), [telemetry.failedNodeIds]);
+  // Stable across selection/playback/telemetry updates; changes only when ELK
+  // produces new geometry, so ViewController refits after layout updates.
+  const layoutKey = useMemo(
+    () => result.nodes.map((node) => `${node.id}:${node.x}:${node.y}:${node.width}:${node.height}`).join('|'),
+    [result.nodes],
+  );
 
   const initialNodes = useMemo<Node[]>(
-    () =>
-      result.nodes.map((layoutNode) => {
-        const parentId = layoutNode.parentId ?? undefined;
-        return {
-          id: layoutNode.id,
-          type: layoutNode.kind,
-          position: positions[layoutNode.id] ?? { x: layoutNode.x, y: layoutNode.y },
-          data:
-            layoutNode.kind === 'component'
-              ? {
-                  node: layoutNode,
-                  issues: issuesFor(issues, layoutNode.id),
-                  theme,
-                  connectedToSelection: selectedEndpointIds.has(layoutNode.id),
-                  bottleneck: bottleneckSet.has(layoutNode.id),
-                }
-              : { node: layoutNode, theme },
-          width: layoutNode.width,
-          height: layoutNode.height,
-          style: { width: layoutNode.width, height: layoutNode.height },
-          draggable: !locked,
-          selectable: !locked,
-          parentId,
-          zIndex: layoutNode.kind === 'group' ? 0 : 1,
-        } satisfies Node;
-      }),
-    [result, issues, theme, locked, positions, selection, bottleneckSet],
+    () => result.nodes.map((layoutNode) => ({
+      id: layoutNode.id,
+      type: layoutNode.kind,
+      position: positions[layoutNode.id] ?? { x: layoutNode.x, y: layoutNode.y },
+      data:
+        layoutNode.kind === 'component'
+          ? {
+              node: layoutNode,
+              issues: issuesFor(issues, layoutNode.id),
+              theme,
+              connectedToSelection: selectedEndpointIds.has(layoutNode.id),
+              bottleneck: bottleneckSet.has(layoutNode.id),
+              failed: failedSet.has(layoutNode.id),
+            }
+          : { node: layoutNode, theme },
+      width: layoutNode.width,
+      height: layoutNode.height,
+      style: { width: layoutNode.width, height: layoutNode.height },
+      draggable: !locked,
+      selectable: !locked,
+      parentId: layoutNode.parentId ?? undefined,
+      zIndex: layoutNode.kind === 'group' ? 0 : 1,
+    })),
+    [result, issues, theme, locked, positions, selection, bottleneckSet, failedSet],
   );
 
   const initialEdges = useMemo<ArchitectureFlowEdge[]>(
@@ -186,24 +205,33 @@ function CanvasInner({
       return result.edges.map((layoutEdge, parallelIndex) => {
         const source = nodeById.get(layoutEdge.from);
         const target = nodeById.get(layoutEdge.to);
+        const crossRegion = layoutEdge.crossRegion;
         return ({
         id: layoutEdge.id,
         source: layoutEdge.from,
         target: layoutEdge.to,
         sourceHandle: 's',
         targetHandle: 't',
-        type: 'architecture',
-        markerEnd: { type: layoutEdge.type === 'sync' ? MarkerType.ArrowClosed : MarkerType.Arrow, color: 'var(--edge)' },
-        className: `edge-${layoutEdge.type}`,
-        style: {
-          stroke: 'var(--edge)',
-          strokeWidth: 1.7,
-          strokeDasharray: layoutEdge.type === 'async' ? '5 4' : undefined,
+        type: crossRegion ? 'step' : 'smoothstep',
+        markerEnd: {
+          type: layoutEdge.type === 'sync' ? MarkerType.ArrowClosed : MarkerType.Arrow,
+          color: crossRegion ? CROSS_REGION_COLOR : 'var(--edge)',
         },
+        className: `edge-${layoutEdge.type}${crossRegion ? ' edge-cross-region' : ''}`,
+        zIndex: crossRegion ? 2 : 0,
+        style: crossRegion
+          ? { stroke: CROSS_REGION_COLOR, strokeWidth: 2, strokeDasharray: '5 5' }
+          : {
+              stroke: 'var(--edge)',
+              strokeOpacity: 0.5,
+              strokeWidth: 1.7,
+              strokeDasharray: layoutEdge.type === 'async' ? '5 4' : undefined,
+            },
         data: {
           edge: layoutEdge,
           issues: issuesFor(issues, layoutEdge.id),
           parallelIndex,
+          playback: telemetry.playing === true,
           sourceBounds: source === undefined ? null : {
             x: source.absoluteX,
             y: source.absoluteY,
@@ -222,7 +250,7 @@ function CanvasInner({
         });
       });
     },
-    [result, issues, locked],
+    [result, issues, locked, telemetry.playing],
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(initialNodes);
@@ -230,6 +258,21 @@ function CanvasInner({
 
   useEffect(() => setNodes(initialNodes), [initialNodes, setNodes]);
   useEffect(() => setEdges(initialEdges), [initialEdges, setEdges]);
+
+  // Publish the exact React Flow arrays so chat and simulation share one view.
+  useEffect(() => {
+    onGraphSnapshotRef.current({ nodes, edges });
+  }, [nodes, edges]);
+
+  // A New Chat explicitly wipes the live React Flow node/edge state. The ref
+  // prevents a later remount from wiping a freshly loaded document.
+  const clearedNonceRef = useRef(clearNonce);
+  useEffect(() => {
+    if (clearNonce === 0 || clearNonce === clearedNonceRef.current) return;
+    clearedNonceRef.current = clearNonce;
+    setNodes([]);
+    setEdges([]);
+  }, [clearNonce, setEdges, setNodes]);
 
   const handleConnect = useCallback((connection: FlowConnection) => {
     if (connection.source && connection.target) onConnect(connection.source, connection.target);
@@ -372,6 +415,7 @@ function CanvasInner({
           zoom={zoom}
           fitNonce={fitNonce}
           overviewNonce={overviewNonce}
+          layoutKey={layoutKey}
           onReady={handleReady}
           onViewport={setViewport}
         />
@@ -425,6 +469,7 @@ function ViewController({
   zoom,
   fitNonce,
   overviewNonce,
+  layoutKey,
   onReady,
   onViewport,
 }: {
@@ -433,6 +478,7 @@ function ViewController({
   zoom: number | null;
   fitNonce: number;
   overviewNonce: number;
+  layoutKey: string;
   onReady: () => void;
   onViewport: (viewport: { x: number; y: number; zoom: number }) => void;
 }) {
@@ -450,7 +496,7 @@ function ViewController({
           { zoom, duration: 0 },
         );
       } else {
-        await fitView({ padding: 0.12, duration: 0, maxZoom: 1.15 });
+        await fitView({ padding: 0.12, duration: 0, minZoom: 0.6, maxZoom: 1.15 });
       }
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -468,6 +514,7 @@ function ViewController({
     zoom,
     fitNonce,
     overviewNonce,
+    layoutKey,
     fitView,
     setCenter,
     getViewport,

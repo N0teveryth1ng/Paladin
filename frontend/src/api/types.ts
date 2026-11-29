@@ -52,10 +52,17 @@ export interface ChatResponse {
   reply: string;
 }
 
+/** Exact React Flow arrays captured from the live canvas. */
+export interface CanvasGraphSnapshot {
+  nodes: unknown[];
+  edges: unknown[];
+}
+
 export interface AssistantRequest {
   message: string;
   messages: ChatTurn[];
   current_architecture?: ArchitectureDraft | null;
+  canvas_graph?: CanvasGraphSnapshot | null;
   selected_id?: string | null;
   selected_kind?: 'component' | 'connection' | 'group' | null;
   simulation?: SimulationResult | null;
@@ -74,6 +81,7 @@ export interface PatchOperation {
     | 'add_group'
     | 'update_group'
     | 'remove_group'
+    | 'update_node'
     | 'bulk';
   id?: string | null;
   name?: string | null;
@@ -82,6 +90,7 @@ export interface PatchOperation {
   connection?: Record<string, unknown> | null;
   group?: Record<string, unknown> | null;
   patch?: Record<string, unknown> | null;
+  data?: Record<string, unknown> | null;
   operations?: PatchOperation[] | null;
 }
 
@@ -127,6 +136,49 @@ export interface Bottleneck {
   recommendation: string;
 }
 
+export type ValidationSeverity = 'critical' | 'warning';
+export type ValidationStatus = 'pass' | 'fail';
+
+export interface ValidationCheck {
+  id: string;
+  tier: number;
+  tier_name: string;
+  rule: string;
+  severity: ValidationSeverity;
+  status: ValidationStatus;
+  title: string;
+  message: string;
+  recommendation: string;
+  component_ids: string[];
+  connection_ids: string[];
+}
+
+export interface ValidationSummary {
+  health_score: number;
+  critical_total: number;
+  critical_passed: number;
+  critical_failed: number;
+  warning_total: number;
+  warning_failed: number;
+  checks: ValidationCheck[];
+}
+
+export interface NodeTimeSeries {
+  component_id: string;
+  name: string;
+  load_rps: number[];
+  latency_ms: number[];
+  queue_depth: number[];
+  utilization?: number[];
+  failed?: boolean[];
+}
+
+export interface SimulationTimeSeries {
+  tick_seconds: number;
+  ticks: number;
+  nodes: NodeTimeSeries[];
+}
+
 export interface SimulationResult {
   ok: boolean;
   peak_rps: number;
@@ -136,6 +188,8 @@ export interface SimulationResult {
   node_loads: NodeLoad[];
   events: SimulationEvent[];
   bottlenecks: Bottleneck[];
+  validation?: ValidationSummary;
+  time_series?: SimulationTimeSeries;
 }
 
 export interface CostRequest {
