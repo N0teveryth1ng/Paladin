@@ -218,6 +218,7 @@ class SecurityFinding(BaseModel):
     title: str
     message: str
     recommendation: str
+    category: Literal["network", "access_control"] = "network"
     component_id: str | None = None
     connection_id: str | None = None
 

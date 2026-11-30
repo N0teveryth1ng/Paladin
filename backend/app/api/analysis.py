@@ -1455,6 +1455,21 @@ def _connection_protocol(connection: Any) -> str | None:
     return str(value).strip().lower()
 
 
+def _is_waf_node(component: Any) -> bool:
+    """Heuristic WAF detection: explicit type or name/technology indicates WAF."""
+    comp_type = _type_name(component)
+    if comp_type == "waf":
+        return True
+    haystack = " ".join(
+        [
+            str(getattr(component, "name", "") or ""),
+            str(getattr(component, "technology", "") or ""),
+            str(getattr(component, "id", "") or ""),
+        ]
+    ).lower()
+    return "web application firewall" in haystack or "waf" in re.split(r"[^a-z0-9]+", haystack)
+
+
 def analyze_security(request: SecurityRequest) -> SecurityResult:
     """Apply the fixed, explainable security rules to a draft."""
 
@@ -1486,6 +1501,7 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
                         "Use an encrypted transport (TLS/HTTPS) or a dedicated secured "
                         "driver for this data-store connection."
                     ),
+                    category="network",
                     component_id=target,
                     connection_id=connection.id,
                 )
@@ -1493,25 +1509,48 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
 
     for connection in connections:
         source, target = connection.from_, connection.to
-        if types.get(source) == "client" and types.get(target) in DATA_STORE_TYPES:
+        source_type = types.get(source)
+        target_type = types.get(target)
+        if target_type in {"database", "cache"} and source_type in {"client", "api_gateway"}:
             critical_connections.add(connection.id)
             findings.append(
                 SecurityFinding(
-                    rule="client_direct_data_store",
+                    rule="public_subnet_exposure",
                     severity="critical",
-                    title="Client can reach data store directly",
-                    message=(
-                        f"Client {source!r} connects straight to data store {target!r} "
-                        f"via {connection.id!r}."
-                    ),
+                    title="Public subnet exposure",
+                    message="Database/Cache exposed to public internet. Missing intermediate VPC boundary.",
                     recommendation=(
-                        "Route client traffic through an API gateway and service layer "
-                        "instead of exposing the data store."
+                        "Route traffic through an intermediate service/application tier inside a private subnet "
+                        "before reaching the database or cache."
                     ),
+                    category="network",
                     component_id=target,
                     connection_id=connection.id,
                 )
             )
+
+        if source_type == "client" and target_type in DATA_STORE_TYPES:
+            # Avoid duplicate with public_subnet_exposure for client->db/cache.
+            if not (target_type in {"database", "cache"}):
+                critical_connections.add(connection.id)
+                findings.append(
+                    SecurityFinding(
+                        rule="client_direct_data_store",
+                        severity="critical",
+                        title="Client can reach data store directly",
+                        message=(
+                            f"Client {source!r} connects straight to data store {target!r} "
+                            f"via {connection.id!r}."
+                        ),
+                        recommendation=(
+                            "Route client traffic through an API gateway and service layer "
+                            "instead of exposing the data store."
+                        ),
+                        category="network",
+                        component_id=target,
+                        connection_id=connection.id,
+                    )
+                )
 
     clients = [component.id for component in components if types[component.id] == "client"]
     gateways = [component.id for component in components if types[component.id] == "api_gateway"]
@@ -1523,9 +1562,30 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
                 title="Missing API gateway",
                 message=f"Client {clients[0]!r} has no API gateway in front of the system.",
                 recommendation="Add an API gateway to centralize auth, rate limiting and TLS termination.",
+                category="network",
                 component_id=clients[0],
             )
         )
+
+    waf_nodes = [component for component in components if _is_waf_node(component)]
+    waf_ids = {component.id for component in waf_nodes}
+    for gateway_id in gateways:
+        has_waf_in_front = any(
+            conn.to == gateway_id and conn.from_ in waf_ids
+            for conn in connections
+        )
+        if not has_waf_in_front:
+            findings.append(
+                SecurityFinding(
+                    rule="missing_waf",
+                    severity="warning",
+                    title="Missing WAF",
+                    message="API Gateway is missing a Web Application Firewall (WAF).",
+                    recommendation="Place a WAF in front of the API gateway to filter malicious traffic.",
+                    category="network",
+                    component_id=gateway_id,
+                )
+            )
 
     for connection in connections:
         if types.get(connection.to) != "external_service":
@@ -1543,6 +1603,7 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
                         f"{protocol or 'an unspecified protocol'}."
                     ),
                     recommendation="Switch the integration to HTTPS with certificate verification enabled.",
+                    category="network",
                     component_id=connection.to,
                     connection_id=connection.id,
                 )
@@ -1561,8 +1622,31 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
                         f"{connection.from_!r} and {connection.to!r}."
                     ),
                     recommendation="Use HTTPS, gRPC over TLS or another encrypted transport.",
+                    category="network",
                     component_id=connection.to if connection.to in by_id else None,
                     connection_id=connection.id,
+                )
+            )
+
+    for component in components:
+        comp_type = types.get(component.id)
+        if comp_type not in {"service", "worker"}:
+            continue
+        db_targets = {
+            conn.to
+            for conn in connections
+            if conn.from_ == component.id and types.get(conn.to) == "database"
+        }
+        if len(db_targets) >= 3:
+            findings.append(
+                SecurityFinding(
+                    rule="least_privilege_violation",
+                    severity="warning",
+                    title="Least privilege violation",
+                    message="Service has over-provisioned database access. Ensure IAM roles are scoped to least privilege.",
+                    recommendation="Split data access across dedicated services or restrict IAM/database roles to only required databases.",
+                    category="access_control",
+                    component_id=component.id,
                 )
             )
 
@@ -1582,6 +1666,7 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
                 title="No explicit auth provider",
                 message=f"No auth_provider is present for {protected[0]!r}.",
                 recommendation="Add an auth_provider and make the gateway/service verify its tokens.",
+                category="access_control",
                 component_id=protected[0],
             )
         )

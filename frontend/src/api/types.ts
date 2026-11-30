@@ -232,6 +232,7 @@ export interface SecurityFinding {
   title: string;
   message: string;
   recommendation: string;
+  category?: 'network' | 'access_control';
   component_id: string | null;
   connection_id: string | null;
 }

@@ -2470,26 +2470,46 @@ export default function App() {
                       No findings.
                     </div>
                   ) : (
-                    <ul className="flex flex-col gap-3">
-                      {[...securityAnalysis.findings]
-                        .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
-                        .map((finding, index) => (
-                          <li key={`${finding.rule}-${finding.component_id ?? finding.connection_id ?? index}`} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 shadow-sm">
-                            <p className="m-0 text-[11px] leading-relaxed text-zinc-400">
-                              <SeverityChip severity={finding.severity} />{' '}
-                              <span className="font-medium text-zinc-100">{finding.title}</span>{' '}
-                              <span className="font-mono text-zinc-600">({finding.rule}):</span>{' '}
-                              {finding.message} {finding.recommendation}
-                            </p>
-                            {finding.component_id !== null || finding.connection_id !== null ? (
-                              <div className="mt-2.5 flex flex-wrap gap-1.5 font-mono text-[10px] text-zinc-600">
-                                {finding.component_id !== null ? <span className="rounded border border-white/[0.06] bg-white/[0.03] px-1.5 py-0.5">{finding.component_id}</span> : null}
-                                {finding.connection_id !== null ? <span className="rounded border border-white/[0.06] bg-white/[0.03] px-1.5 py-0.5">{finding.connection_id}</span> : null}
-                              </div>
-                            ) : null}
-                          </li>
-                        ))}
-                    </ul>
+                    <div className="flex flex-col gap-5">
+                      {([
+                        { id: 'network', label: 'Network Risks' },
+                        { id: 'access_control', label: 'Access Control Risks' },
+                      ] as const).map((group) => {
+                        const findings = [...securityAnalysis.findings]
+                          .filter((f) => (f.category ?? 'network') === group.id)
+                          .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+                        return (
+                          <section key={group.id} aria-label={group.label} className="flex flex-col gap-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <h3 className="m-0 text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">{group.label}</h3>
+                              <span className="font-mono text-[10px] text-zinc-600">{formatMetric(findings.length)} finding{findings.length === 1 ? '' : 's'}</span>
+                            </div>
+                            {findings.length === 0 ? (
+                              <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5 text-[11px] text-zinc-500">No findings in this category.</div>
+                            ) : (
+                              <ul className="flex flex-col gap-3">
+                                {findings.map((finding, index) => (
+                                  <li key={`${finding.rule}-${finding.component_id ?? finding.connection_id ?? index}`} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 shadow-sm">
+                                    <p className="m-0 text-[11px] leading-relaxed text-zinc-400">
+                                      <SeverityChip severity={finding.severity} />{' '}
+                                      <span className="font-medium text-zinc-100">{finding.title}</span>{' '}
+                                      <span className="font-mono text-zinc-600">({finding.rule}):</span>{' '}
+                                      {finding.message} {finding.recommendation}
+                                    </p>
+                                    {finding.component_id !== null || finding.connection_id !== null ? (
+                                      <div className="mt-2.5 flex flex-wrap gap-1.5 font-mono text-[10px] text-zinc-600">
+                                        {finding.component_id !== null ? <span className="rounded border border-white/[0.06] bg-white/[0.03] px-1.5 py-0.5">{finding.component_id}</span> : null}
+                                        {finding.connection_id !== null ? <span className="rounded border border-white/[0.06] bg-white/[0.03] px-1.5 py-0.5">{finding.connection_id}</span> : null}
+                                      </div>
+                                    ) : null}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </section>
+                        );
+                      })}
+                    </div>
                   )}
                 </>
               )}

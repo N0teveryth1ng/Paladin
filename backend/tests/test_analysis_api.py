@@ -147,6 +147,69 @@ def test_security_flags_unencrypted_data_store_and_missing_gateway() -> None:
     assert result.passed is False
 
 
+def test_security_flags_public_subnet_exposure_for_gateway_to_database() -> None:
+    draft = _validation_draft(
+        components=[
+            _component("cmp_client", "client", "Client"),
+            _component("cmp_gw", "api_gateway", "Gateway"),
+            _component("cmp_db", "database", "DB"),
+        ],
+        connections=[
+            _connection("cnx_client_gw", "cmp_client", "cmp_gw", "request"),
+            _connection("cnx_gw_db", "cmp_gw", "cmp_db", "query"),
+        ],
+    )
+    result = analyze_security(SecurityRequest(current_architecture=draft))
+    finding = next(f for f in result.findings if f.rule == "public_subnet_exposure")
+    assert finding.severity == "critical"
+    assert finding.category == "network"
+    assert finding.message == "Database/Cache exposed to public internet. Missing intermediate VPC boundary."
+    assert finding.component_id == "cmp_db"
+    assert finding.connection_id == "cnx_gw_db"
+
+
+def test_security_flags_missing_waf_in_front_of_api_gateway() -> None:
+    draft = _validation_draft(
+        components=[
+            _component("cmp_client", "client", "Client"),
+            _component("cmp_gw", "api_gateway", "Gateway"),
+            _component("cmp_svc", "service", "Svc"),
+        ],
+        connections=[
+            _connection("cnx_client_gw", "cmp_client", "cmp_gw", "request"),
+            _connection("cnx_gw_svc", "cmp_gw", "cmp_svc", "request"),
+        ],
+    )
+    result = analyze_security(SecurityRequest(current_architecture=draft))
+    finding = next(f for f in result.findings if f.rule == "missing_waf")
+    assert finding.severity == "warning"
+    assert finding.category == "network"
+    assert finding.message == "API Gateway is missing a Web Application Firewall (WAF)."
+    assert finding.component_id == "cmp_gw"
+
+
+def test_security_flags_least_privilege_violation() -> None:
+    draft = _validation_draft(
+        components=[
+            _component("cmp_svc", "service", "Svc"),
+            _component("cmp_db1", "database", "DB1"),
+            _component("cmp_db2", "database", "DB2"),
+            _component("cmp_db3", "database", "DB3"),
+        ],
+        connections=[
+            _connection("cnx_1", "cmp_svc", "cmp_db1", "query"),
+            _connection("cnx_2", "cmp_svc", "cmp_db2", "query"),
+            _connection("cnx_3", "cmp_svc", "cmp_db3", "query"),
+        ],
+    )
+    result = analyze_security(SecurityRequest(current_architecture=draft))
+    finding = next(f for f in result.findings if f.rule == "least_privilege_violation")
+    assert finding.severity == "warning"
+    assert finding.category == "access_control"
+    assert finding.message == "Service has over-provisioned database access. Ensure IAM roles are scoped to least privilege."
+    assert finding.component_id == "cmp_svc"
+
+
 def test_assistant_messages_include_simulation_reference_context() -> None:
     draft, _ = _draft(db_capacity="10")
     simulation = simulate(SimulationRequest(current_architecture=draft))
