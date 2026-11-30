@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
@@ -64,6 +65,7 @@ Rules:
 - NEVER hallucinate IDs. Every from/to/id used to update, remove or connect must be an ID that appears in the supplied current architecture JSON, or an ID you create in the same operations array. Do not invent IDs unless you also add that exact component in the same patch.
 - For connections, both endpoints must be real component IDs from the graph or newly added components in the same patch. A missing or misspelled endpoint is a validation failure.
 - Use existing IDs when updating/removing. For new IDs, use schema-valid prefixes: components `cmp_`, connections `cnx_`, groups `grp_` (lowercase alphanumerics/underscores).
+- All connection IDs MUST match the regex ^cnx_[a-z0-9_]{1,40}$ and all component IDs MUST match ^cmp_[a-z0-9_]{1,40}$. Do not use uppercase letters or dashes.
 - Include an "attributes" string map when adding a component, and under "patch" when updating one. Use lowercase snake_case keys such as capacity_rps, hourly_cost_usd, latency_ms and replicas; all numeric values must be strings. On updates, preserve every existing attribute you are not explicitly changing, and keep at most 12 entries.
 - For update_node, "data" is a flat property map: values may be booleans or strings, but string "true" is preferred because component attributes are a string map. The key has_transactions maps to transaction: "true" for validation.
 - If the simulation log shows Data Risks (like missing durable flags or missing transactions), generate a patch operation of type update_node to set durable: true on the queue or has_transactions: true on the API.
@@ -245,14 +247,290 @@ def build_assistant_messages(request: AssistantRequest) -> list[dict[str, str]]:
     return messages
 
 
+_ID_BODY_LIMIT = 40
+
+# Obvious prefixes emitted by the model, mapped to the canonical prefix of the
+# element kind expected in the current field. Longest prefixes must win first.
+_GENERATED_ID_PREFIXES: dict[str, str] = {
+    "cmp_": "cmp_",
+    "component_": "cmp_",
+    "comp_": "cmp_",
+    "c_": "cmp_",
+    "node_": "cmp_",
+    "cnx_": "cnx_",
+    "connection_": "cnx_",
+    "conn_": "cnx_",
+    "edge_": "cnx_",
+    "x_": "cnx_",
+    "e_": "cnx_",
+    "grp_": "grp_",
+    "group_": "grp_",
+    "g_": "grp_",
+    "req_": "req_",
+    "requirement_": "req_",
+    "r_": "req_",
+}
+_KNOWN_ID_PREFIXES = tuple(sorted(_GENERATED_ID_PREFIXES, key=len, reverse=True))
+_OP_ID_PREFIXES: dict[str, str] = {
+    "add_component": "cmp_",
+    "update_component": "cmp_",
+    "remove_component": "cmp_",
+    "update_node": "cmp_",
+    "add_connection": "cnx_",
+    "update_connection": "cnx_",
+    "remove_connection": "cnx_",
+    "add_group": "grp_",
+    "update_group": "grp_",
+    "remove_group": "grp_",
+}
+_ENDPOINT_ALIASES: tuple[tuple[str, str], ...] = (
+    ("from_id", "from"),
+    ("source", "from"),
+    ("source_id", "from"),
+    ("to_id", "to"),
+    ("target", "to"),
+    ("target_id", "to"),
+)
+_ID_KEY_PREFIXES: dict[str, str] = {
+    "node_id": "cmp_",
+    "component_id": "cmp_",
+    "element_id": "cmp_",
+    "connection_id": "cnx_",
+    "group_id": "grp_",
+}
+_CONTEXT_ID_PREFIXES: dict[str, str] = {
+    "component": "cmp_",
+    "components": "cmp_",
+    "node": "cmp_",
+    "nodes": "cmp_",
+    "connection": "cnx_",
+    "connections": "cnx_",
+    "edge": "cnx_",
+    "edges": "cnx_",
+    "group": "grp_",
+    "groups": "grp_",
+    "requirement": "req_",
+    "requirements": "req_",
+}
+
+
+def _clean_generated_id(raw: str) -> str:
+    value = re.sub(r"[\s\-]+", "_", raw.strip().lower())
+    value = re.sub(r"[^a-z0-9_]", "", value)
+    return re.sub(r"_+", "_", value).strip("_")
+
+
+def _canonical_generated_id(raw: str, prefix: str) -> str:
+    cleaned = re.sub(r"[\s\-]+", "_", raw.strip().lower())
+    for alias in _KNOWN_ID_PREFIXES:
+        if cleaned.startswith(alias):
+            body = cleaned[len(alias) :]
+            break
+    else:
+        body = cleaned
+    body = _clean_generated_id(body)[:_ID_BODY_LIMIT] or "generated"
+    return prefix + body
+
+
+def _infer_generated_prefix(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    cleaned = re.sub(r"[\s\-]+", "_", raw.strip().lower())
+    for alias in _KNOWN_ID_PREFIXES:
+        if cleaned.startswith(alias):
+            return _GENERATED_ID_PREFIXES[alias]
+    return None
+
+
+def _allocate_generated_id(prefix: str, body: str, used: set[str]) -> str:
+    candidate = prefix + body
+    suffix_index = 2
+    while candidate in used:
+        suffix = f"_{suffix_index}"
+        candidate = prefix + body[: _ID_BODY_LIMIT - len(suffix)] + suffix
+        suffix_index += 1
+    used.add(candidate)
+    return candidate
+
+
+def _declare_generated_id(
+    raw: Any,
+    prefix: str,
+    declarations: dict[str, tuple[str, str]],
+    used: set[str],
+) -> None:
+    if not isinstance(raw, str) or raw in declarations:
+        return
+    canonical = _canonical_generated_id(raw, prefix)
+    declarations[raw] = (_allocate_generated_id(prefix, canonical[len(prefix) :], used), prefix)
+
+
+def _collect_generated_declarations(
+    item: dict[str, Any],
+    declarations: dict[str, tuple[str, str]],
+    used: set[str],
+) -> None:
+    """First pass: allocate one canonical ID per declared raw ID."""
+
+    op = item.get("op")
+    op_prefix = _OP_ID_PREFIXES.get(op) if isinstance(op, str) else None
+    if op_prefix is not None:
+        _declare_generated_id(item.get("id"), op_prefix, declarations, used)
+    for key, prefix in (("component", "cmp_"), ("connection", "cnx_"), ("group", "grp_")):
+        child = item.get(key)
+        if isinstance(child, dict):
+            _declare_generated_id(child.get("id"), prefix, declarations, used)
+    nested = item.get("operations")
+    if isinstance(nested, list):
+        for sub in nested:
+            if isinstance(sub, dict):
+                _collect_generated_declarations(sub, declarations, used)
+
+
+def _build_generated_remap(declarations: dict[str, tuple[str, str]]) -> dict[str, str]:
+    """Build one old->new map, including cleaned/truncated spellings of each ID."""
+
+    remap: dict[str, str] = {}
+    for raw, (canonical, _) in declarations.items():
+        remap[raw] = canonical
+    for raw, (canonical, prefix) in declarations.items():
+        aliases = (_clean_generated_id(raw), _canonical_generated_id(raw, prefix))
+        for alias in aliases:
+            if alias and alias != raw and alias not in remap:
+                remap[alias] = canonical
+    return remap
+
+
+def _map_generated_id(raw: Any, prefix: str, remap: dict[str, str]) -> Any:
+    if not isinstance(raw, str):
+        return raw
+    return remap.get(raw) or _canonical_generated_id(raw, prefix)
+
+
+def _map_generated_refs(value: Any, prefix: str, remap: dict[str, str]) -> Any:
+    if isinstance(value, list):
+        return [_map_generated_id(item, prefix, remap) for item in value]
+    return _map_generated_id(value, prefix, remap)
+
+
+def _move_generated_endpoints(container: dict[str, Any]) -> None:
+    """Canonical endpoints win; aliases are consumed, never left behind."""
+
+    for alias, canonical in _ENDPOINT_ALIASES:
+        if alias in container:
+            value = container.pop(alias)
+            if canonical not in container:
+                container[canonical] = value
+
+
+def _sanitize_nested_generated_ids(
+    value: Any,
+    remap: dict[str, str],
+    context_prefix: str | None,
+    default_prefix: str | None = None,
+    skip_root_id: bool = False,
+) -> None:
+    """Repair obvious ID fields in nested/canvas-style maps without guessing others."""
+
+    if isinstance(value, list):
+        for item in value:
+            _sanitize_nested_generated_ids(item, remap, context_prefix, default_prefix)
+        return
+    if not isinstance(value, dict):
+        return
+    for key, child in value.items():
+        if key == "requirement_refs":
+            value[key] = _map_generated_refs(child, "req_", remap)
+            continue
+        if key in _ID_KEY_PREFIXES:
+            value[key] = _map_generated_refs(child, _ID_KEY_PREFIXES[key], remap)
+        elif key == "id" and not skip_root_id:
+            prefix = context_prefix or _infer_generated_prefix(child) or default_prefix
+            if prefix is not None:
+                value[key] = _map_generated_refs(child, prefix, remap)
+        child_context = _CONTEXT_ID_PREFIXES.get(key, context_prefix)
+        if isinstance(child, (dict, list)):
+            _sanitize_nested_generated_ids(child, remap, child_context, default_prefix)
+
+
+def _apply_generated_remap(item: dict[str, Any], remap: dict[str, str]) -> None:
+    """Second pass: replace declared IDs and every reference with their canonical IDs."""
+
+    op = item.get("op")
+    op_prefix = _OP_ID_PREFIXES.get(op) if isinstance(op, str) else None
+    if op_prefix is not None and "id" in item:
+        item["id"] = _map_generated_id(item["id"], op_prefix, remap)
+    if "requirement_refs" in item:
+        item["requirement_refs"] = _map_generated_refs(item["requirement_refs"], "req_", remap)
+    for key, prefix in (("component", "cmp_"), ("connection", "cnx_"), ("group", "grp_")):
+        child = item.get(key)
+        if not isinstance(child, dict):
+            continue
+        if key == "connection":
+            _move_generated_endpoints(child)
+            for endpoint in ("from", "to"):
+                if endpoint in child:
+                    child[endpoint] = _map_generated_id(child[endpoint], "cmp_", remap)
+        if key == "group":
+            if "members" in child:
+                child["members"] = _map_generated_refs(child["members"], "cmp_", remap)
+            if "parent_id" in child:
+                child["parent_id"] = _map_generated_id(child["parent_id"], "grp_", remap)
+        if "id" in child:
+            child["id"] = _map_generated_id(child["id"], prefix, remap)
+        _sanitize_nested_generated_ids(child, remap, prefix, skip_root_id=True)
+    patch = item.get("patch")
+    if isinstance(patch, dict):
+        _move_generated_endpoints(patch)
+        for endpoint in ("from", "to"):
+            if endpoint in patch:
+                patch[endpoint] = _map_generated_id(patch[endpoint], "cmp_", remap)
+        if "members" in patch:
+            patch["members"] = _map_generated_refs(patch["members"], "cmp_", remap)
+        if "parent_id" in patch:
+            patch["parent_id"] = _map_generated_id(patch["parent_id"], "grp_", remap)
+        if op_prefix is not None and "id" in patch:
+            patch["id"] = _map_generated_id(patch["id"], op_prefix, remap)
+        _sanitize_nested_generated_ids(
+            patch, remap, op_prefix, skip_root_id=op_prefix is not None
+        )
+    data = item.get("data")
+    if isinstance(data, dict):
+        _sanitize_nested_generated_ids(
+            data,
+            remap,
+            context_prefix=None,
+            default_prefix="cmp_" if op == "update_node" else None,
+        )
+    nested = item.get("operations")
+    if isinstance(nested, list):
+        for sub in nested:
+            if isinstance(sub, dict):
+                _apply_generated_remap(sub, remap)
+
+
+def _sanitize_generated_ids(raw_operations: list[Any]) -> list[dict[str, Any]]:
+    """Deep-copy and repair generated patch IDs before schema validation."""
+
+    operations = [
+        copy.deepcopy(item) for item in raw_operations if isinstance(item, dict)
+    ]
+    declarations: dict[str, tuple[str, str]] = {}
+    used: set[str] = set()
+    for item in operations:
+        _collect_generated_declarations(item, declarations, used)
+    remap = _build_generated_remap(declarations)
+    for item in operations:
+        _apply_generated_remap(item, remap)
+    return operations
+
+
 def _normalize_response(raw: dict[str, Any], request: AssistantRequest) -> AssistantResponse:
     kind = raw.get("kind") if raw.get("kind") in {"chat", "small_edit", "major_redesign", "review"} else "chat"
     reply = str(raw.get("reply") or "").strip() or "I can help with that."
     ops_raw = raw.get("operations") if isinstance(raw.get("operations"), list) else []
     operations: list[PatchOperation] = []
-    for item in ops_raw[:20]:
-        if not isinstance(item, dict):
-            continue
+    for item in _sanitize_generated_ids(ops_raw[:20]):
         try:
             operations.append(PatchOperation.model_validate(item))
         except Exception:
@@ -1322,13 +1600,13 @@ def _graph_surgery_plan(request: AssistantRequest) -> SurgeryPlan:
 
 
 def _unique_id(prefix: str, used: set[str]) -> str:
-    candidate = prefix
-    index = 2
-    while candidate in used:
-        candidate = f"{prefix}_{index}"
-        index += 1
-    used.add(candidate)
-    return candidate
+    """Canonicalize a deterministic ID before reserving it for the patch."""
+
+    kind_prefix = _infer_generated_prefix(prefix) or "cnx_"
+    if kind_prefix not in {"cmp_", "cnx_", "grp_"}:
+        kind_prefix = "cnx_"
+    canonical = _canonical_generated_id(prefix, kind_prefix)
+    return _allocate_generated_id(kind_prefix, canonical[len(kind_prefix) :], used)
 
 
 def _graph_surgery_operations(
@@ -2171,7 +2449,9 @@ def _run_refactor(
                 "ID safety: never hallucinate IDs. Only use component and connection IDs that "
                 "are present in the supplied graph, and only introduce new IDs by adding those "
                 "exact components/connections in the same patch. Every from_id/to_id must "
-                "resolve to a real or newly added component ID."
+                "resolve to a real or newly added component ID. "
+                "All connection IDs MUST match the regex ^cnx_[a-z0-9_]{1,40}$ and all component IDs "
+                "MUST match ^cmp_[a-z0-9_]{1,40}$. Do not use uppercase letters or dashes."
             ),
         },
     ]
