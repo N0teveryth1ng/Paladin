@@ -222,6 +222,8 @@ export interface CostResult {
   storage_monthly_usd?: number;
   data_transfer_monthly_usd?: number;
   total_monthly_bill_usd?: number;
+  pricing_source?: "live" | "cached" | "offline";
+  pricing_updated_at?: string | null;
   items: CostItem[];
 }
 

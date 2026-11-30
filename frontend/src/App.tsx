@@ -2380,10 +2380,25 @@ export default function App() {
                     <MetricTile label="Data Transfer Cost" value={`${costAnalysis.currency} ${formatMetric(costAnalysis.data_transfer_monthly_usd ?? 0, 2)}`} />
                     <MetricTile label="Total Monthly Bill" value={`${costAnalysis.currency} ${formatMetric(costAnalysis.total_monthly_bill_usd ?? costAnalysis.monthly_total_usd, 2)}`} />
                   </div>
-                  <p data-testid="cost-summary" className="m-0 font-mono text-[11px] tabular-nums text-zinc-500">
-                    Currency: {costAnalysis.currency} · Monthly hours: {costAnalysis.monthly_hours} ·
-                    Hourly: {costAnalysis.hourly_total_usd} · Monthly: {costAnalysis.monthly_total_usd}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p data-testid="cost-summary" className="m-0 font-mono text-[11px] tabular-nums text-zinc-500">
+                      Currency: {costAnalysis.currency} · Monthly hours: {costAnalysis.monthly_hours} ·
+                      Hourly: {costAnalysis.hourly_total_usd} · Monthly: {costAnalysis.monthly_total_usd}
+                    </p>
+                    <span
+                      data-testid="cost-pricing-indicator"
+                      className={cn(
+                        'inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em]',
+                        costAnalysis.pricing_source === 'live'
+                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                          : 'border-zinc-500/30 bg-zinc-500/10 text-zinc-400',
+                      )}
+                    >
+                      {costAnalysis.pricing_source === 'live'
+                        ? `Live Pricing (Updated: ${costAnalysis.pricing_updated_at === new Date().toISOString().slice(0, 10) ? 'Today' : (costAnalysis.pricing_updated_at ?? 'Today')})`
+                        : 'Cached Pricing (Offline)'}
+                    </span>
+                  </div>
                   {costAnalysis.items.length > 0 ? (
                     <PanelCard label="Monthly distribution" meta={`${costAnalysis.items.length} COMPONENTS`} bodyClassName="p-4">
                       <div className="flex h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">

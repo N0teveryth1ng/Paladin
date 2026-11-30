@@ -204,6 +204,8 @@ class CostResult(BaseModel):
     storage_monthly_usd: float = 0.0
     data_transfer_monthly_usd: float = 0.0
     total_monthly_bill_usd: float = 0.0
+    pricing_source: str = "offline"
+    pricing_updated_at: str | None = None
     items: list[CostItem]
 
 

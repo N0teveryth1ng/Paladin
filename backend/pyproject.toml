@@ -27,4 +27,4 @@ pythonpath = ["."]
 testpaths = ["tests"]
 
 [tool.setuptools]
-packages = ["app", "app.api", "app.eval", "app.llm", "app.model", "app.validation"]
+packages = ["app", "app.api", "app.eval", "app.llm", "app.model", "app.services", "app.validation"]

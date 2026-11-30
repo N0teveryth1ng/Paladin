@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 import re
 from collections import deque
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from app.api.models import (
@@ -31,6 +32,7 @@ from app.api.models import (
     ValidationCheck,
     ValidationSummary,
 )
+from app.services.pricing_fetcher import get_pricing as get_pricing_snapshot
 from app.model.component import Component
 
 MONTHLY_HOURS = 730
@@ -1380,8 +1382,15 @@ EGRESS_RATE_PER_GB_USD = 0.02
 DEFAULT_PAYLOAD_SIZE_KB = 1.0
 
 
-def _lookup_hourly_rate(component: Component, attributes: dict[str, str]) -> tuple[float, str]:
-    """Resolve hourly compute rate from pricing matrix/attributes."""
+def _lookup_hourly_rate(
+    component: Component,
+    attributes: dict[str, str],
+    pricing_rates: dict[str, float] | None = None,
+    compute_by_type: dict[str, float] | None = None,
+) -> tuple[float, str]:
+    """Resolve hourly compute rate from live/cached pricing, attributes, or defaults."""
+    rates = pricing_rates if pricing_rates is not None else PRICING_MATRIX
+    type_rates = compute_by_type if compute_by_type is not None else COMPUTE_PRICING_BY_TYPE
     for key in ("instance_type", "pricing_tier", "sku", "technology"):
         raw = attributes.get(key)
         if not raw:
@@ -1389,9 +1398,14 @@ def _lookup_hourly_rate(component: Component, attributes: dict[str, str]) -> tup
         if not raw:
             continue
         normalized = str(raw).strip().lower()
+        compact = normalized.replace(" ", "_")
+        if normalized in rates:
+            return float(rates[normalized]), f"pricing[{normalized}]"
+        if compact in rates:
+            return float(rates[compact]), f"pricing[{compact}]"
+        # also check original matrix keys for compatibility
         if normalized in PRICING_MATRIX:
             return float(PRICING_MATRIX[normalized]), f"pricing_matrix[{normalized}]"
-        compact = normalized.replace(" ", "_")
         if compact in PRICING_MATRIX:
             return float(PRICING_MATRIX[compact]), f"pricing_matrix[{compact}]"
 
@@ -1400,6 +1414,8 @@ def _lookup_hourly_rate(component: Component, attributes: dict[str, str]) -> tup
         return float(explicit), "component.attributes.hourly_cost_usd"
 
     comp_type = _type_name(component)
+    if comp_type in type_rates:
+        return float(type_rates[comp_type]), f"pricing[type={comp_type}]"
     if comp_type in COMPUTE_PRICING_BY_TYPE:
         return float(COMPUTE_PRICING_BY_TYPE[comp_type]), f"pricing_matrix[type={comp_type}]"
 
@@ -1431,6 +1447,9 @@ def analyze_cost(request: CostRequest) -> CostResult:
     duration_s = max(1, int(request.duration_s or 3600))
     payload_kb = max(0.0, float(request.average_payload_size_kb or DEFAULT_PAYLOAD_SIZE_KB))
     monthly_scale = (MONTHLY_HOURS * 3600.0) / float(duration_s)
+    pricing = get_pricing_snapshot()
+    pricing_rates = pricing.rates
+    pricing_compute_by_type = pricing.compute_by_type
 
     items: list[CostItem] = []
     compute_monthly_total = 0.0
@@ -1439,7 +1458,7 @@ def analyze_cost(request: CostRequest) -> CostResult:
     for component in components:
         attributes = effective_attributes(component)
         replicas = _replicas(attributes)
-        unit_cost, basis = _lookup_hourly_rate(component, attributes)
+        unit_cost, basis = _lookup_hourly_rate(component, attributes, pricing_rates, pricing_compute_by_type)
         compute_hourly = unit_cost * replicas
         compute_monthly = compute_hourly * MONTHLY_HOURS
         # Storage: $/GB-month applied to estimated stored/written volume.
@@ -1476,6 +1495,9 @@ def analyze_cost(request: CostRequest) -> CostResult:
     hourly_total = (compute_monthly_total + storage_monthly_total + egress_monthly_total) / MONTHLY_HOURS
     monthly_total = compute_monthly_total + storage_monthly_total + egress_monthly_total
 
+    updated_at = None
+    if pricing.updated_at is not None:
+        updated_at = datetime.fromtimestamp(pricing.updated_at, tz=timezone.utc).date().isoformat()
     return CostResult(
         hourly_total_usd=_round2(hourly_total),
         monthly_total_usd=_round2(monthly_total),
@@ -1483,6 +1505,8 @@ def analyze_cost(request: CostRequest) -> CostResult:
         storage_monthly_usd=_round2(storage_monthly_total),
         data_transfer_monthly_usd=_round2(egress_monthly_total),
         total_monthly_bill_usd=_round2(monthly_total),
+        pricing_source=pricing.source,
+        pricing_updated_at=updated_at,
         items=items,
     )
 
