@@ -512,10 +512,10 @@ def test_evaluator_still_has_no_networkx_import() -> None:
 def test_schema_artifacts_are_byte_identical() -> None:
     expected = {
         "architecture.generation.schema.json": (
-            "0033E0C195B72B0E822CD4DCA8A4C3EB418AEB22765A66F04E90448A760FC89F"
+                "7F247FF40CE3814B75DA1B4A8D023C3D9E2AB9E7DA777823DDD2E9D620254545"
         ),
         "architecture.stored.schema.json": (
-            "1E9C1EE76533E1437EE7B402BE18090A82CDB4448B15E0D7CD036579981DA995"
+                "F823BF74AD504A5EDD2C8B161DBD178BD3C1E86E32AA312D82F55FDC59C338EB"
         ),
     }
 

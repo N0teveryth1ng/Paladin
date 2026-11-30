@@ -335,6 +335,204 @@ def _fetch_live_catalog() -> PricingCatalog:
         warn("AmazonDynamoDB/on-demand", str(e))
         cat.services["dynamodb:on-demand"] = ServicePricing(basis_code="aws:dynamodb:on-demand", available=False)
 
+
+    # Route53 hosted zone + queries
+    try:
+        hz = _first_price(client, "AmazonRoute53", [
+            {"Type":"TERM_MATCH","Field":"productFamily","Value":"DNS Zone"},
+        ])
+        q = _first_price(client, "AmazonRoute53", [
+            {"Type":"TERM_MATCH","Field":"productFamily","Value":"DNS Query"},
+        ])
+        if hz is None and q is None:
+            raise RuntimeError("no price")
+        cat.services["route53:hosted-zone"] = ServicePricing(basis_code="aws:route53:hosted-zone", hourly_rate=(hz or 0.0)/730.0 if hz else 0.0, request_per_million=(q or 0.0)*1_000_000 if q and q < 0.01 else (q or 0.0), available=True)
+    except Exception as e:
+        warn("AmazonRoute53/hosted-zone", str(e))
+        cat.services["route53:hosted-zone"] = ServicePricing(basis_code="aws:route53:hosted-zone", available=False)
+
+    # WAF
+    try:
+        acl = _first_price(client, "AWSWAF", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+        ])
+        if acl is None:
+            raise RuntimeError("no price")
+        cat.services["waf:web-acl"] = ServicePricing(basis_code="aws:waf:web-acl", hourly_rate=acl if acl < 1 else acl/730.0, available=True)
+    except Exception as e:
+        warn("AWSWAF/web-acl", str(e))
+        cat.services["waf:web-acl"] = ServicePricing(basis_code="aws:waf:web-acl", available=False)
+
+    # NAT Gateway
+    try:
+        nat_hr = _first_price(client, "AmazonEC2", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+            {"Type":"TERM_MATCH","Field":"productFamily","Value":"NAT Gateway"},
+            {"Type":"TERM_MATCH","Field":"usagetype","Value":"NatGateway-Hours"},
+        ])
+        nat_gb = _first_price(client, "AmazonEC2", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+            {"Type":"TERM_MATCH","Field":"productFamily","Value":"NAT Gateway"},
+            {"Type":"TERM_MATCH","Field":"usagetype","Value":"NatGateway-Bytes"},
+        ])
+        if nat_hr is None:
+            raise RuntimeError("no price")
+        cat.services["nat:gateway"] = ServicePricing(basis_code="aws:nat:gateway", hourly_rate=nat_hr, transfer_gb=nat_gb or 0.0, available=True)
+    except Exception as e:
+        warn("AmazonEC2/NAT-Gateway", str(e))
+        cat.services["nat:gateway"] = ServicePricing(basis_code="aws:nat:gateway", available=False)
+
+    # VPC Endpoint
+    try:
+        vpce = _first_price(client, "AmazonVPC", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+        ])
+        if vpce is None:
+            raise RuntimeError("no price")
+        cat.services["vpc:endpoint"] = ServicePricing(basis_code="aws:vpc:endpoint", hourly_rate=vpce if vpce < 1 else 0.01, transfer_gb=0.01, available=True)
+    except Exception as e:
+        warn("AmazonVPC/endpoint", str(e))
+        cat.services["vpc:endpoint"] = ServicePricing(basis_code="aws:vpc:endpoint", available=False)
+
+    # Lambda
+    try:
+        req = _first_price(client, "AWSLambda", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+            {"Type":"TERM_MATCH","Field":"group","Value":"AWS-Lambda-Requests"},
+        ])
+        dur = _first_price(client, "AWSLambda", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+            {"Type":"TERM_MATCH","Field":"group","Value":"AWS-Lambda-Duration"},
+        ])
+        if req is None and dur is None:
+            raise RuntimeError("no price")
+        per_m = (req or 0.0) * 1_000_000 if req and req < 0.01 else (req or 0.0)
+        cat.services["lambda:function"] = ServicePricing(basis_code="aws:lambda:function", request_per_million=per_m, hourly_rate=(dur or 0.0), available=True)
+    except Exception as e:
+        warn("AWSLambda/function", str(e))
+        cat.services["lambda:function"] = ServicePricing(basis_code="aws:lambda:function", available=False)
+
+    # Fargate/ECS
+    try:
+        cpu = _first_price(client, "AmazonECS", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+            {"Type":"TERM_MATCH","Field":"cputype","Value":"perCPU"},
+        ])
+        mem = _first_price(client, "AmazonECS", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+            {"Type":"TERM_MATCH","Field":"memorytype","Value":"perGB"},
+        ])
+        if cpu is None and mem is None:
+            raise RuntimeError("no price")
+        # rough: 1 vCPU + 2GB
+        hourly = (cpu or 0.0) + 2*(mem or 0.0)
+        cat.services["ecs:fargate"] = ServicePricing(basis_code="aws:ecs:fargate", hourly_rate=hourly, available=True)
+    except Exception as e:
+        warn("AmazonECS/Fargate", str(e))
+        cat.services["ecs:fargate"] = ServicePricing(basis_code="aws:ecs:fargate", available=False)
+
+    # Kinesis
+    try:
+        shard = _first_price(client, "AmazonKinesis", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+        ])
+        if shard is None:
+            raise RuntimeError("no price")
+        cat.services["kinesis:stream"] = ServicePricing(basis_code="aws:kinesis:stream", hourly_rate=shard if shard < 1 else shard/730.0, available=True)
+    except Exception as e:
+        warn("AmazonKinesis/stream", str(e))
+        cat.services["kinesis:stream"] = ServicePricing(basis_code="aws:kinesis:stream", available=False)
+
+    # MSK
+    try:
+        msk = _first_price(client, "AmazonMSK", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+        ])
+        if msk is None:
+            raise RuntimeError("no price")
+        cat.services["msk:broker"] = ServicePricing(basis_code="aws:msk:broker", hourly_rate=msk if msk < 10 else msk, available=True)
+    except Exception as e:
+        warn("AmazonMSK/broker", str(e))
+        cat.services["msk:broker"] = ServicePricing(basis_code="aws:msk:broker", available=False)
+
+    # OpenSearch
+    try:
+        os_hr = _first_price(client, "AmazonES", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+            {"Type":"TERM_MATCH","Field":"instanceType","Value":"m5.large.search"},
+        ])
+        os_st = _first_price(client, "AmazonES", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+            {"Type":"TERM_MATCH","Field":"storageMedia","Value":"GP2"},
+        ])
+        if os_hr is None:
+            raise RuntimeError("no price")
+        cat.services["opensearch:m5.large.search"] = ServicePricing(basis_code="aws:opensearch:m5.large.search", hourly_rate=os_hr, storage_gb_month=os_st or 0.0, available=True)
+    except Exception as e:
+        warn("AmazonOpenSearch/m5.large.search", str(e))
+        cat.services["opensearch:m5.large.search"] = ServicePricing(basis_code="aws:opensearch:m5.large.search", available=False)
+
+    # Redshift
+    try:
+        rs = _first_price(client, "AmazonRedshift", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+        ])
+        if rs is None:
+            raise RuntimeError("no price")
+        cat.services["redshift:ra3.xlplus"] = ServicePricing(basis_code="aws:redshift:ra3.xlplus", hourly_rate=rs if rs < 10 else rs, available=True)
+    except Exception as e:
+        warn("AmazonRedshift/ra3.xlplus", str(e))
+        cat.services["redshift:ra3.xlplus"] = ServicePricing(basis_code="aws:redshift:ra3.xlplus", available=False)
+
+    # SNS
+    try:
+        sns = _first_price(client, "AmazonSNS", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+        ])
+        if sns is None:
+            raise RuntimeError("no price")
+        per_m = sns * 1_000_000 if sns < 0.01 else sns
+        cat.services["sns:standard"] = ServicePricing(basis_code="aws:sns:standard", request_per_million=per_m, available=True)
+    except Exception as e:
+        warn("AmazonSNS/standard", str(e))
+        cat.services["sns:standard"] = ServicePricing(basis_code="aws:sns:standard", available=False)
+
+    # CloudWatch
+    try:
+        cw = _first_price(client, "AmazonCloudWatch", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+        ])
+        if cw is None:
+            raise RuntimeError("no price")
+        cat.services["cloudwatch:metrics"] = ServicePricing(basis_code="aws:cloudwatch:metrics", request_per_million=cw if cw > 0.01 else cw*1_000_000, storage_gb_month=0.03, available=True)
+    except Exception as e:
+        warn("AmazonCloudWatch/metrics", str(e))
+        cat.services["cloudwatch:metrics"] = ServicePricing(basis_code="aws:cloudwatch:metrics", available=False)
+
+    # Secrets Manager
+    try:
+        sm = _first_price(client, "AWSSecretsManager", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+        ])
+        if sm is None:
+            raise RuntimeError("no price")
+        cat.services["secretsmanager:secret"] = ServicePricing(basis_code="aws:secretsmanager:secret", hourly_rate=sm/730.0 if sm > 0.01 else sm, available=True)
+    except Exception as e:
+        warn("AWSSecretsManager/secret", str(e))
+        cat.services["secretsmanager:secret"] = ServicePricing(basis_code="aws:secretsmanager:secret", available=False)
+
+    # Backup
+    try:
+        bk = _first_price(client, "AWSBackup", [
+            {"Type":"TERM_MATCH","Field":"location","Value":"US East (N. Virginia)"},
+        ])
+        if bk is None:
+            raise RuntimeError("no price")
+        cat.services["backup:storage"] = ServicePricing(basis_code="aws:backup:storage", storage_gb_month=bk, available=True)
+    except Exception as e:
+        warn("AWSBackup/storage", str(e))
+        cat.services["backup:storage"] = ServicePricing(basis_code="aws:backup:storage", available=False)
+
     cat.warnings = warnings
     if not any(s.available for s in cat.services.values()):
         raise RuntimeError("no live pricing services available")
@@ -354,6 +552,20 @@ _TEST_CATALOG = PricingCatalog(
         "sqs:standard": ServicePricing(basis_code="aws:sqs:standard", request_per_million=0.40, available=True),
         "elb:alb": ServicePricing(basis_code="aws:elb:alb", hourly_rate=0.0225, lcu_hourly=0.008, available=True),
         "dynamodb:on-demand": ServicePricing(basis_code="aws:dynamodb:on-demand", request_per_million=1.25, put_per_1k=0.00125, get_per_1k=0.00025, storage_gb_month=0.25, available=True),
+        "route53:hosted-zone": ServicePricing(basis_code="aws:route53:hosted-zone", hourly_rate=0.0006849, request_per_million=0.40, available=True),
+        "waf:web-acl": ServicePricing(basis_code="aws:waf:web-acl", hourly_rate=0.005, request_per_million=0.60, available=True),
+        "nat:gateway": ServicePricing(basis_code="aws:nat:gateway", hourly_rate=0.045, transfer_gb=0.045, available=True),
+        "vpc:endpoint": ServicePricing(basis_code="aws:vpc:endpoint", hourly_rate=0.01, transfer_gb=0.01, available=True),
+        "lambda:function": ServicePricing(basis_code="aws:lambda:function", request_per_million=0.20, hourly_rate=0.0000166667, available=True),
+        "ecs:fargate": ServicePricing(basis_code="aws:ecs:fargate", hourly_rate=0.04048, storage_gb_month=0.000111, available=True),
+        "kinesis:stream": ServicePricing(basis_code="aws:kinesis:stream", hourly_rate=0.015, request_per_million=0.014, available=True),
+        "msk:broker": ServicePricing(basis_code="aws:msk:broker", hourly_rate=0.21, storage_gb_month=0.10, available=True),
+        "opensearch:m5.large.search": ServicePricing(basis_code="aws:opensearch:m5.large.search", hourly_rate=0.142, storage_gb_month=0.135, available=True),
+        "redshift:ra3.xlplus": ServicePricing(basis_code="aws:redshift:ra3.xlplus", hourly_rate=1.086, storage_gb_month=0.024, available=True),
+        "sns:standard": ServicePricing(basis_code="aws:sns:standard", request_per_million=0.50, available=True),
+        "cloudwatch:metrics": ServicePricing(basis_code="aws:cloudwatch:metrics", request_per_million=0.30, storage_gb_month=0.03, available=True),
+        "secretsmanager:secret": ServicePricing(basis_code="aws:secretsmanager:secret", hourly_rate=0.000548, request_per_million=0.05, available=True),
+        "backup:storage": ServicePricing(basis_code="aws:backup:storage", storage_gb_month=0.05, available=True),
     },
 )
 
@@ -371,6 +583,9 @@ def _zero_catalog(reason: str) -> PricingCatalog:
     keys = [
         "ec2:m5.large", "rds:db.t3.medium", "elasticache:cache.t3.micro", "s3:standard",
         "cloudfront:standard", "sqs:standard", "elb:alb", "dynamodb:on-demand",
+        "route53:hosted-zone","waf:web-acl","nat:gateway","vpc:endpoint","lambda:function",
+        "ecs:fargate","kinesis:stream","msk:broker","opensearch:m5.large.search","redshift:ra3.xlplus",
+        "sns:standard","cloudwatch:metrics","secretsmanager:secret","backup:storage",
     ]
     warnings = []
     for k in keys:
@@ -434,7 +649,7 @@ COMPONENT_SERVICE_MAP: dict[str, str] = {
     "worker": "ec2:m5.large",
     "api_gateway": "ec2:m5.large",
     "auth_provider": "ec2:m5.large",
-    "search_index": "ec2:m5.large",
+    "search_index": "opensearch:m5.large.search",
     "scheduler": "ec2:m5.large",
     "external_service": "ec2:m5.large",
     "client": "ec2:m5.large",
@@ -444,6 +659,18 @@ COMPONENT_SERVICE_MAP: dict[str, str] = {
     "object_storage": "s3:standard",
     "cdn": "cloudfront:standard",
     "message_queue": "sqs:standard",
+    "dns": "route53:hosted-zone",
+    "waf": "waf:web-acl",
+    "nat_gateway": "nat:gateway",
+    "vpc_endpoint": "vpc:endpoint",
+    "serverless_function": "lambda:function",
+    "container_platform": "ecs:fargate",
+    "stream_platform": "kinesis:stream",
+    "data_warehouse": "redshift:ra3.xlplus",
+    "notification_service": "sns:standard",
+    "observability": "cloudwatch:metrics",
+    "secrets_manager": "secretsmanager:secret",
+    "backup_service": "backup:storage",
 }
 
 
@@ -453,7 +680,13 @@ def get_service_for_component(component_type: str, technology: str | None = None
     if "dynamodb" in t:
         return "dynamodb:on-demand"
     if "kafka" in t or "msk" in t:
-        return "sqs:standard"  # approximation; MSK pricing not separately fetched here
+        return "msk:broker"
+    if "kinesis" in t or ct == "stream_platform":
+        return "kinesis:stream"
+    if "redshift" in t or ct == "data_warehouse":
+        return "redshift:ra3.xlplus"
+    if "opensearch" in t or "elasticsearch" in t or ct == "search_index":
+        return "opensearch:m5.large.search"
     if "redis" in t or "memcached" in t or ct == "cache":
         return "elasticache:cache.t3.micro"
     if "cloudfront" in t or ct == "cdn":
@@ -464,6 +697,26 @@ def get_service_for_component(component_type: str, technology: str | None = None
         return "sqs:standard"
     if "alb" in t or "nlb" in t or ct == "load_balancer":
         return "elb:alb"
+    if "lambda" in t or ct == "serverless_function":
+        return "lambda:function"
+    if "fargate" in t or "ecs" in t or "eks" in t or ct == "container_platform":
+        return "ecs:fargate"
+    if "route53" in t or "dns" in t or ct == "dns":
+        return "route53:hosted-zone"
+    if ct == "waf" or "waf" in t:
+        return "waf:web-acl"
+    if ct == "nat_gateway" or "nat" in t:
+        return "nat:gateway"
+    if ct == "vpc_endpoint" or "vpc endpoint" in t:
+        return "vpc:endpoint"
+    if "sns" in t or "ses" in t or ct == "notification_service":
+        return "sns:standard"
+    if "cloudwatch" in t or "observability" in t or "monitor" in t or ct == "observability":
+        return "cloudwatch:metrics"
+    if "secrets" in t or "kms" in t or ct == "secrets_manager":
+        return "secretsmanager:secret"
+    if "backup" in t or "snapshot" in t or ct == "backup_service":
+        return "backup:storage"
     if "rds" in t or "postgres" in t or "mysql" in t or ct == "database":
         return "rds:db.t3.medium"
     return COMPONENT_SERVICE_MAP.get(ct, "ec2:m5.large")

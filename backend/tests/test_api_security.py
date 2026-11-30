@@ -39,15 +39,20 @@ def wait_terminal(app, run_id: str, timeout: float = 5.0) -> dict:
     raise AssertionError("run did not finish")
 
 
-def test_cors_allows_exactly_two_loopback_origins(tmp_path: Path) -> None:
+def test_cors_allows_local_dev_loopback_origins(tmp_path: Path) -> None:
     app = create_app(bundle=bundle(tmp_path))
     with TestClient(app) as client:
-        for origin in ("http://127.0.0.1:5173", "http://127.0.0.1:4173"):
+        for origin in (
+            "http://127.0.0.1:5173",
+            "http://127.0.0.1:4173",
+            "http://localhost:5173",
+            "http://localhost:4173",
+        ):
             response = client.get("/api/health", headers={"Origin": origin})
             assert response.headers["access-control-allow-origin"] == origin
             assert response.headers["cache-control"] == "no-store"
         denied = client.get(
-            "/api/health", headers={"Origin": "http://localhost:5173"}
+            "/api/health", headers={"Origin": "http://evil.example"}
         )
     assert "access-control-allow-origin" not in denied.headers
 

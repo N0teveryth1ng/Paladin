@@ -68,7 +68,19 @@ export type ComponentType =
   | 'auth_provider'
   | 'search_index'
   | 'scheduler'
-  | 'external_service';
+  | 'external_service'
+  | 'dns'
+  | 'waf'
+  | 'nat_gateway'
+  | 'vpc_endpoint'
+  | 'serverless_function'
+  | 'container_platform'
+  | 'stream_platform'
+  | 'data_warehouse'
+  | 'notification_service'
+  | 'observability'
+  | 'secrets_manager'
+  | 'backup_service';
 /**
  * @minItems 1
  * @maxItems 120

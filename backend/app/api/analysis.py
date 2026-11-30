@@ -58,6 +58,18 @@ DEFAULT_ATTRIBUTES: dict[str, dict[str, str]] = {
     "search_index": {"capacity_rps": "1200", "hourly_cost_usd": "0.18", "latency_ms": "35", "replicas": "1"},
     "scheduler": {"capacity_rps": "300", "hourly_cost_usd": "0.04", "latency_ms": "50", "replicas": "1"},
     "external_service": {"capacity_rps": "1000", "hourly_cost_usd": "0.02", "latency_ms": "80", "replicas": "1"},
+    "dns": {"capacity_rps": "100000", "hourly_cost_usd": "0.00", "latency_ms": "5", "replicas": "1"},
+    "waf": {"capacity_rps": "10000", "hourly_cost_usd": "0.00", "latency_ms": "5", "replicas": "1"},
+    "nat_gateway": {"capacity_rps": "10000", "hourly_cost_usd": "0.045", "latency_ms": "2", "replicas": "1"},
+    "vpc_endpoint": {"capacity_rps": "10000", "hourly_cost_usd": "0.01", "latency_ms": "2", "replicas": "1"},
+    "serverless_function": {"capacity_rps": "5000", "hourly_cost_usd": "0.00", "latency_ms": "50", "replicas": "1"},
+    "container_platform": {"capacity_rps": "3000", "hourly_cost_usd": "0.10", "latency_ms": "20", "replicas": "1"},
+    "stream_platform": {"capacity_rps": "5000", "hourly_cost_usd": "0.05", "latency_ms": "10", "replicas": "1"},
+    "data_warehouse": {"capacity_rps": "500", "hourly_cost_usd": "0.25", "latency_ms": "200", "replicas": "1"},
+    "notification_service": {"capacity_rps": "5000", "hourly_cost_usd": "0.00", "latency_ms": "30", "replicas": "1"},
+    "observability": {"capacity_rps": "5000", "hourly_cost_usd": "0.03", "latency_ms": "20", "replicas": "1"},
+    "secrets_manager": {"capacity_rps": "5000", "hourly_cost_usd": "0.00", "latency_ms": "10", "replicas": "1"},
+    "backup_service": {"capacity_rps": "1000", "hourly_cost_usd": "0.00", "latency_ms": "100", "replicas": "1"},
 }
 
 DATA_STORE_TYPES = frozenset({"database", "cache", "object_storage"})
@@ -1473,6 +1485,78 @@ def analyze_cost(request: CostRequest) -> CostResult:
             else:
                 basis = f"{basis} (hourly+storage_gb_month)"
 
+        elif comp_type == "dns":
+            hourly = svc.hourly_rate if svc.available else 0.0
+            req_cost = (total_requests_monthly / 1_000_000.0) * (svc.request_per_million if svc.available else 0.0)
+            compute_monthly = hourly * MONTHLY_HOURS + req_cost
+            unit_cost = hourly
+            effective_replicas = 1
+            basis = f"{basis} (hosted_zone+queries)"
+        elif comp_type == "waf":
+            hourly = svc.hourly_rate if svc.available else 0.0
+            req_cost = (total_requests_monthly / 1_000_000.0) * (svc.request_per_million if svc.available else 0.0)
+            compute_monthly = hourly * MONTHLY_HOURS + req_cost
+            unit_cost = hourly
+            effective_replicas = 1
+            basis = f"{basis} (acl+requests)"
+        elif comp_type in {"nat_gateway", "vpc_endpoint"}:
+            hourly = svc.hourly_rate if svc.available else 0.0
+            xfer = (transferred_gb_monthly) * (svc.transfer_gb if svc.available else 0.0)
+            compute_monthly = hourly * MONTHLY_HOURS * effective_replicas + xfer
+            unit_cost = hourly
+            basis = f"{basis} (hourly+data_processed_gb)"
+        elif comp_type == "serverless_function":
+            req_cost = (total_requests_monthly / 1_000_000.0) * (svc.request_per_million if svc.available else 0.0)
+            dur_cost = (svc.hourly_rate if svc.available else 0.0) * peak_rps * 0.2 * 3600 * monthly_scale / 3600.0  # rough GB-s proxy
+            compute_monthly = req_cost + dur_cost
+            unit_cost = svc.request_per_million if svc.available else 0.0
+            effective_replicas = 1
+            basis = f"{basis} (requests+duration)"
+        elif comp_type == "container_platform":
+            hourly = svc.hourly_rate if svc.available else 0.0
+            compute_monthly = hourly * MONTHLY_HOURS * effective_replicas
+            unit_cost = hourly
+            basis = f"{basis} (fargate_vcpu_mem_hourly)"
+        elif comp_type == "stream_platform":
+            hourly = svc.hourly_rate if svc.available else 0.0
+            compute_monthly = hourly * MONTHLY_HOURS * effective_replicas
+            unit_cost = hourly
+            basis = f"{basis} (shard_broker_hourly)"
+        elif comp_type == "data_warehouse":
+            hourly = svc.hourly_rate if svc.available else 0.0
+            compute_monthly = hourly * MONTHLY_HOURS * effective_replicas
+            storage_gb = transferred_gb_monthly
+            storage_monthly = storage_gb * (svc.storage_gb_month if svc.available else 0.0)
+            unit_cost = hourly
+            basis = f"{basis} (hourly+storage_gb_month)"
+        elif comp_type == "notification_service":
+            req_cost = (total_requests_monthly / 1_000_000.0) * (svc.request_per_million if svc.available else 0.0)
+            compute_monthly = req_cost
+            unit_cost = svc.request_per_million if svc.available else 0.0
+            effective_replicas = 1
+            basis = f"{basis} (per_million_requests)"
+        elif comp_type == "observability":
+            req_cost = (total_requests_monthly / 1_000_000.0) * (svc.request_per_million if svc.available else 0.0)
+            storage_gb = transferred_gb_monthly * 0.1
+            storage_monthly = storage_gb * (svc.storage_gb_month if svc.available else 0.0)
+            compute_monthly = req_cost
+            unit_cost = svc.request_per_million if svc.available else 0.0
+            effective_replicas = 1
+            basis = f"{basis} (metrics_logs+storage_gb_month)"
+        elif comp_type == "secrets_manager":
+            hourly = svc.hourly_rate if svc.available else 0.0
+            req_cost = (total_requests_monthly / 1_000_000.0) * (svc.request_per_million if svc.available else 0.0)
+            compute_monthly = hourly * MONTHLY_HOURS + req_cost
+            unit_cost = hourly
+            effective_replicas = 1
+            basis = f"{basis} (secret_hourly+api_requests)"
+        elif comp_type == "backup_service":
+            storage_gb = transferred_gb_monthly
+            storage_monthly = storage_gb * (svc.storage_gb_month if svc.available else 0.0)
+            compute_monthly = 0.0
+            unit_cost = svc.storage_gb_month if svc.available else 0.0
+            effective_replicas = 1
+            basis = f"{basis} (backup_storage_gb_month)"
         else:
             # EC2-backed services/workers/gateways: hourly instance rate * replicas.
             hourly = svc.hourly_rate if svc.available else 0.0

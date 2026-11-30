@@ -47,28 +47,39 @@
   ],
   "components": [
     {
+      "requirement_refs": [
+        "req_playback",
+        "req_search"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_web_client",
       "type": "client",
       "name": "Web Client",
       "technology": "React",
       "description": "Browser application for uploading, browsing, searching and watching videos.",
-      "attributes": {},
-      "requirement_refs": ["req_playback", "req_search"],
-      "assumed": false,
-      "rationale": null
+      "attributes": {}
     },
     {
+      "requirement_refs": [
+        "req_playback"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_mobile_client",
       "type": "client",
       "name": "Mobile Client",
       "technology": "React Native",
       "description": "Mobile application for browsing and watching videos.",
-      "attributes": {},
-      "requirement_refs": ["req_playback"],
-      "assumed": false,
-      "rationale": null
+      "attributes": {}
     },
     {
+      "requirement_refs": [
+        "req_playback",
+        "req_scale"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_edge_cdn",
       "type": "cdn",
       "name": "Edge CDN",
@@ -76,23 +87,28 @@
       "description": "Caches static assets and video segments close to viewers.",
       "attributes": {
         "protocol": "https"
-      },
-      "requirement_refs": ["req_playback", "req_scale"],
-      "assumed": false,
-      "rationale": null
+      }
     },
     {
+      "requirement_refs": [
+        "req_playback",
+        "req_auth"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_gateway",
       "type": "api_gateway",
       "name": "API Gateway",
       "technology": "Kong",
       "description": "Single entry point for authenticated API traffic.",
-      "attributes": {},
-      "requirement_refs": ["req_playback", "req_auth"],
-      "assumed": false,
-      "rationale": null
+      "attributes": {}
     },
     {
+      "requirement_refs": [
+        "req_scale"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_load_balancer",
       "type": "load_balancer",
       "name": "Load Balancer",
@@ -100,12 +116,14 @@
       "description": "Spreads API traffic across service replicas.",
       "attributes": {
         "replicas": "2"
-      },
-      "requirement_refs": ["req_scale"],
-      "assumed": false,
-      "rationale": null
+      }
     },
     {
+      "requirement_refs": [
+        "req_auth"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_auth",
       "type": "auth_provider",
       "name": "Identity Provider",
@@ -113,12 +131,16 @@
       "description": "Issues and validates user sessions and tokens.",
       "attributes": {
         "consistency": "strong"
-      },
-      "requirement_refs": ["req_auth"],
-      "assumed": false,
-      "rationale": null
+      }
     },
     {
+      "requirement_refs": [
+        "req_playback",
+        "req_search",
+        "req_upload"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_api",
       "type": "service",
       "name": "API Service",
@@ -126,12 +148,14 @@
       "description": "Owns metadata, upload orchestration, search queries and billing calls.",
       "attributes": {
         "replicas": "4"
-      },
-      "requirement_refs": ["req_playback", "req_search", "req_upload"],
-      "assumed": false,
-      "rationale": null
+      }
     },
     {
+      "requirement_refs": [
+        "req_upload"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_transcoder",
       "type": "worker",
       "name": "Transcode Worker",
@@ -139,12 +163,15 @@
       "description": "Consumes transcode jobs and writes renditions back to object storage.",
       "attributes": {
         "replicas": "8"
-      },
-      "requirement_refs": ["req_upload"],
-      "assumed": false,
-      "rationale": null
+      }
     },
     {
+      "requirement_refs": [
+        "req_auth",
+        "req_upload"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_db",
       "type": "database",
       "name": "Primary Database",
@@ -153,12 +180,14 @@
       "attributes": {
         "consistency": "strong",
         "replicas": "3"
-      },
-      "requirement_refs": ["req_auth", "req_upload"],
-      "assumed": false,
-      "rationale": null
+      }
     },
     {
+      "requirement_refs": [
+        "req_scale"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_cache",
       "type": "cache",
       "name": "Session Cache",
@@ -167,12 +196,14 @@
       "attributes": {
         "consistency": "not_applicable",
         "protocol": "tcp"
-      },
-      "requirement_refs": ["req_scale"],
-      "assumed": false,
-      "rationale": null
+      }
     },
     {
+      "requirement_refs": [
+        "req_upload"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_queue",
       "type": "message_queue",
       "name": "Transcode Queue",
@@ -180,12 +211,15 @@
       "description": "Durable job queue decoupling upload from transcoding.",
       "attributes": {
         "protocol": "other"
-      },
-      "requirement_refs": ["req_upload"],
-      "assumed": false,
-      "rationale": null
+      }
     },
     {
+      "requirement_refs": [
+        "req_upload",
+        "req_playback"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_storage",
       "type": "object_storage",
       "name": "Video Store",
@@ -193,12 +227,14 @@
       "description": "Stores original uploads and every transcoded rendition.",
       "attributes": {
         "protocol": "https"
-      },
-      "requirement_refs": ["req_upload", "req_playback"],
-      "assumed": false,
-      "rationale": null
+      }
     },
     {
+      "requirement_refs": [
+        "req_search"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_search",
       "type": "search_index",
       "name": "Video Search Index",
@@ -206,263 +242,589 @@
       "description": "Full-text index over video titles and descriptions.",
       "attributes": {
         "consistency": "eventual"
-      },
-      "requirement_refs": ["req_search"],
-      "assumed": false,
-      "rationale": null
+      }
     },
     {
+      "requirement_refs": [
+        "req_reports"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_scheduler",
       "type": "scheduler",
       "name": "Report Scheduler",
       "technology": "Celery Beat",
       "description": "Triggers the nightly usage report job.",
-      "attributes": {},
-      "requirement_refs": ["req_reports"],
-      "assumed": false,
-      "rationale": null
+      "attributes": {}
     },
     {
+      "requirement_refs": [
+        "req_budget"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cmp_billing",
       "type": "external_service",
       "name": "Payment Provider",
       "technology": "Stripe",
       "description": "Third-party processor for subscription charges.",
-      "attributes": {},
-      "requirement_refs": ["req_budget"],
-      "assumed": false,
-      "rationale": null
+      "attributes": {}
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cmp_cov_dns",
+      "type": "dns",
+      "name": "Dns",
+      "technology": null,
+      "description": "dns component",
+      "attributes": {}
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cmp_cov_waf",
+      "type": "waf",
+      "name": "Waf",
+      "technology": null,
+      "description": "waf component",
+      "attributes": {}
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cmp_cov_nat_gateway",
+      "type": "nat_gateway",
+      "name": "Nat Gateway",
+      "technology": null,
+      "description": "nat_gateway component",
+      "attributes": {}
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cmp_cov_vpc_endpoint",
+      "type": "vpc_endpoint",
+      "name": "Vpc Endpoint",
+      "technology": null,
+      "description": "vpc_endpoint component",
+      "attributes": {}
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cmp_cov_serverless_function",
+      "type": "serverless_function",
+      "name": "Serverless Function",
+      "technology": null,
+      "description": "serverless_function component",
+      "attributes": {}
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cmp_cov_container_platform",
+      "type": "container_platform",
+      "name": "Container Platform",
+      "technology": null,
+      "description": "container_platform component",
+      "attributes": {}
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cmp_cov_stream_platform",
+      "type": "stream_platform",
+      "name": "Stream Platform",
+      "technology": null,
+      "description": "stream_platform component",
+      "attributes": {}
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cmp_cov_data_warehouse",
+      "type": "data_warehouse",
+      "name": "Data Warehouse",
+      "technology": null,
+      "description": "data_warehouse component",
+      "attributes": {}
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cmp_cov_notification_service",
+      "type": "notification_service",
+      "name": "Notification Service",
+      "technology": null,
+      "description": "notification_service component",
+      "attributes": {}
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cmp_cov_observability",
+      "type": "observability",
+      "name": "Observability",
+      "technology": null,
+      "description": "observability component",
+      "attributes": {}
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cmp_cov_secrets_manager",
+      "type": "secrets_manager",
+      "name": "Secrets Manager",
+      "technology": null,
+      "description": "secrets_manager component",
+      "attributes": {}
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cmp_cov_backup_service",
+      "type": "backup_service",
+      "name": "Backup Service",
+      "technology": null,
+      "description": "backup_service component",
+      "attributes": {}
     }
   ],
   "connections": [
     {
+      "requirement_refs": [
+        "req_playback"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_web_cdn",
       "from": "cmp_web_client",
       "to": "cmp_edge_cdn",
       "type": "sync",
       "label": "static asset requests",
-      "technology": "https",
-      "requirement_refs": ["req_playback"],
-      "assumed": false,
-      "rationale": null
+      "technology": "https"
     },
     {
+      "requirement_refs": [
+        "req_playback"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_mobile_cdn",
       "from": "cmp_mobile_client",
       "to": "cmp_edge_cdn",
       "type": "sync",
       "label": "static asset requests",
-      "technology": "https",
-      "requirement_refs": ["req_playback"],
-      "assumed": false,
-      "rationale": null
+      "technology": "https"
     },
     {
+      "requirement_refs": [
+        "req_playback"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_cdn_storage",
       "from": "cmp_edge_cdn",
       "to": "cmp_storage",
       "type": "sync",
       "label": "origin fetches",
-      "technology": "https",
-      "requirement_refs": ["req_playback"],
-      "assumed": false,
-      "rationale": null
+      "technology": "https"
     },
     {
+      "requirement_refs": [
+        "req_playback"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_mobile_gateway",
       "from": "cmp_mobile_client",
       "to": "cmp_gateway",
       "type": "sync",
       "label": "HTTPS API calls",
-      "technology": "https",
-      "requirement_refs": ["req_playback"],
-      "assumed": false,
-      "rationale": null
+      "technology": "https"
     },
     {
+      "requirement_refs": [
+        "req_scale"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_gateway_lb",
       "from": "cmp_gateway",
       "to": "cmp_load_balancer",
       "type": "sync",
       "label": "forwarded requests",
-      "technology": "http",
-      "requirement_refs": ["req_scale"],
-      "assumed": false,
-      "rationale": null
+      "technology": "http"
     },
     {
+      "requirement_refs": [
+        "req_scale"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_lb_api",
       "from": "cmp_load_balancer",
       "to": "cmp_api",
       "type": "sync",
       "label": "load balanced HTTP",
-      "technology": "http",
-      "requirement_refs": ["req_scale"],
-      "assumed": false,
-      "rationale": null
+      "technology": "http"
     },
     {
+      "requirement_refs": [
+        "req_auth"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_api_auth",
       "from": "cmp_api",
       "to": "cmp_auth",
       "type": "sync",
       "label": "token introspection",
-      "technology": "https",
-      "requirement_refs": ["req_auth"],
-      "assumed": false,
-      "rationale": null
+      "technology": "https"
     },
     {
+      "requirement_refs": [
+        "req_scale"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_api_cache",
       "from": "cmp_api",
       "to": "cmp_cache",
       "type": "sync",
       "label": "session lookup",
-      "technology": "tcp",
-      "requirement_refs": ["req_scale"],
-      "assumed": false,
-      "rationale": null
+      "technology": "tcp"
     },
     {
+      "requirement_refs": [
+        "req_upload"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_api_db",
       "from": "cmp_api",
       "to": "cmp_db",
       "type": "sync",
       "label": "read/write metadata",
-      "technology": "sql",
-      "requirement_refs": ["req_upload"],
-      "assumed": false,
-      "rationale": null
+      "technology": "sql"
     },
     {
+      "requirement_refs": [
+        "req_upload"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_api_queue",
       "from": "cmp_api",
       "to": "cmp_queue",
       "type": "async",
       "label": "publishes transcode jobs",
-      "technology": "other",
-      "requirement_refs": ["req_upload"],
-      "assumed": false,
-      "rationale": null
+      "technology": "other"
     },
     {
+      "requirement_refs": [
+        "req_upload"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_queue_transcoder",
       "from": "cmp_queue",
       "to": "cmp_transcoder",
       "type": "async",
       "label": "job consumption",
-      "technology": "other",
-      "requirement_refs": ["req_upload"],
-      "assumed": false,
-      "rationale": null
+      "technology": "other"
     },
     {
+      "requirement_refs": [
+        "req_upload"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_transcoder_storage",
       "from": "cmp_transcoder",
       "to": "cmp_storage",
       "type": "sync",
       "label": "stores renditions",
-      "technology": "https",
-      "requirement_refs": ["req_upload"],
-      "assumed": false,
-      "rationale": null
+      "technology": "https"
     },
     {
+      "requirement_refs": [
+        "req_upload"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_transcoder_queue",
       "from": "cmp_transcoder",
       "to": "cmp_queue",
       "type": "async",
       "label": "completion events",
-      "technology": "other",
-      "requirement_refs": ["req_upload"],
-      "assumed": false,
-      "rationale": null
+      "technology": "other"
     },
     {
+      "requirement_refs": [
+        "req_search"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_api_search",
       "from": "cmp_api",
       "to": "cmp_search",
       "type": "sync",
       "label": "index queries",
-      "technology": "https",
-      "requirement_refs": ["req_search"],
-      "assumed": false,
-      "rationale": null
+      "technology": "https"
     },
     {
+      "requirement_refs": [
+        "req_budget"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_api_billing",
       "from": "cmp_api",
       "to": "cmp_billing",
       "type": "sync",
       "label": "charge requests",
-      "technology": "https",
-      "requirement_refs": ["req_budget"],
-      "assumed": false,
-      "rationale": null
+      "technology": "https"
     },
     {
+      "requirement_refs": [
+        "req_reports"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_scheduler_api",
       "from": "cmp_scheduler",
       "to": "cmp_api",
       "type": "sync",
       "label": "nightly report trigger",
-      "technology": "http",
-      "requirement_refs": ["req_reports"],
-      "assumed": false,
-      "rationale": null
+      "technology": "http"
     },
     {
+      "requirement_refs": [
+        "req_upload"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "cnx_api_storage",
       "from": "cmp_api",
       "to": "cmp_storage",
       "type": "sync",
       "label": "presigned upload URLs",
-      "technology": "https",
-      "requirement_refs": ["req_upload"],
-      "assumed": false,
-      "rationale": null
+      "technology": "https"
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cnx_cov_dns",
+      "from": "cmp_web_client",
+      "to": "cmp_cov_dns",
+      "type": "sync",
+      "label": "uses",
+      "technology": null
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cnx_cov_waf",
+      "from": "cmp_web_client",
+      "to": "cmp_cov_waf",
+      "type": "sync",
+      "label": "uses",
+      "technology": null
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cnx_cov_nat_gateway",
+      "from": "cmp_web_client",
+      "to": "cmp_cov_nat_gateway",
+      "type": "sync",
+      "label": "uses",
+      "technology": null
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cnx_cov_vpc_endpoint",
+      "from": "cmp_web_client",
+      "to": "cmp_cov_vpc_endpoint",
+      "type": "sync",
+      "label": "uses",
+      "technology": null
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cnx_cov_serverless_function",
+      "from": "cmp_web_client",
+      "to": "cmp_cov_serverless_function",
+      "type": "sync",
+      "label": "uses",
+      "technology": null
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cnx_cov_container_platform",
+      "from": "cmp_web_client",
+      "to": "cmp_cov_container_platform",
+      "type": "sync",
+      "label": "uses",
+      "technology": null
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cnx_cov_stream_platform",
+      "from": "cmp_web_client",
+      "to": "cmp_cov_stream_platform",
+      "type": "sync",
+      "label": "uses",
+      "technology": null
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cnx_cov_data_warehouse",
+      "from": "cmp_web_client",
+      "to": "cmp_cov_data_warehouse",
+      "type": "sync",
+      "label": "uses",
+      "technology": null
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cnx_cov_notification_service",
+      "from": "cmp_web_client",
+      "to": "cmp_cov_notification_service",
+      "type": "sync",
+      "label": "uses",
+      "technology": null
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cnx_cov_observability",
+      "from": "cmp_web_client",
+      "to": "cmp_cov_observability",
+      "type": "sync",
+      "label": "uses",
+      "technology": null
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cnx_cov_secrets_manager",
+      "from": "cmp_web_client",
+      "to": "cmp_cov_secrets_manager",
+      "type": "sync",
+      "label": "uses",
+      "technology": null
+    },
+    {
+      "requirement_refs": [],
+      "assumed": true,
+      "rationale": "coverage",
+      "id": "cnx_cov_backup_service",
+      "from": "cmp_web_client",
+      "to": "cmp_cov_backup_service",
+      "type": "sync",
+      "label": "uses",
+      "technology": null
     }
   ],
   "groups": [
     {
+      "requirement_refs": [
+        "req_playback"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "grp_edge",
       "name": "Edge Tier",
       "description": "Client-facing delivery: clients and the CDN.",
-      "members": ["cmp_web_client", "cmp_mobile_client", "cmp_edge_cdn"],
-      "parent_id": null,
-      "requirement_refs": ["req_playback"],
-      "assumed": false,
-      "rationale": null
+      "members": [
+        "cmp_web_client",
+        "cmp_mobile_client",
+        "cmp_edge_cdn"
+      ],
+      "parent_id": null
     },
     {
+      "requirement_refs": [
+        "req_playback",
+        "req_auth"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "grp_core",
       "name": "Core Platform",
       "description": "Request handling, identity and scheduled work.",
-      "members": ["cmp_gateway", "cmp_load_balancer", "cmp_api", "cmp_auth", "cmp_scheduler"],
-      "parent_id": null,
-      "requirement_refs": ["req_playback", "req_auth"],
-      "assumed": false,
-      "rationale": null
+      "members": [
+        "cmp_gateway",
+        "cmp_load_balancer",
+        "cmp_api",
+        "cmp_auth",
+        "cmp_scheduler"
+      ],
+      "parent_id": null
     },
     {
+      "requirement_refs": [
+        "req_upload"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "grp_data",
       "name": "Data Tier",
       "description": "Stateful stores, nested inside the core platform boundary.",
-      "members": ["cmp_db", "cmp_cache", "cmp_storage", "cmp_search"],
-      "parent_id": "grp_core",
-      "requirement_refs": ["req_upload"],
-      "assumed": false,
-      "rationale": null
+      "members": [
+        "cmp_db",
+        "cmp_cache",
+        "cmp_storage",
+        "cmp_search"
+      ],
+      "parent_id": "grp_core"
     },
     {
+      "requirement_refs": [
+        "req_upload"
+      ],
+      "assumed": false,
+      "rationale": null,
       "id": "grp_async",
       "name": "Async Processing",
       "description": "Queue and transcode workers, nested inside the core platform boundary.",
-      "members": ["cmp_queue", "cmp_transcoder"],
-      "parent_id": "grp_core",
-      "requirement_refs": ["req_upload"],
-      "assumed": false,
-      "rationale": null
+      "members": [
+        "cmp_queue",
+        "cmp_transcoder"
+      ],
+      "parent_id": "grp_core"
     }
   ],
   "assumptions": [
@@ -470,7 +832,9 @@
       "id": "asm_resolution",
       "text": "Transcoding targets 720p and 1080p renditions only; there is no 4K output in v1.",
       "scope": "element",
-      "element_refs": ["cmp_transcoder"],
+      "element_refs": [
+        "cmp_transcoder"
+      ],
       "rationale": "The prompt does not state target resolutions."
     },
     {
@@ -484,7 +848,9 @@
       "id": "asm_retention",
       "text": "Uploaded videos are retained indefinitely; there is no deletion workflow in v1.",
       "scope": "element",
-      "element_refs": ["cmp_storage"],
+      "element_refs": [
+        "cmp_storage"
+      ],
       "rationale": "The prompt does not state a retention policy."
     }
   ],
@@ -493,7 +859,10 @@
       "id": "flg_retention",
       "kind": "underspecified",
       "description": "No retention or deletion policy is stated for uploaded videos, so storage growth and cost cannot be bounded.",
-      "requirement_refs": ["req_upload", "req_budget"],
+      "requirement_refs": [
+        "req_upload",
+        "req_budget"
+      ],
       "severity": "warning",
       "resolved_by": "asm_retention"
     }

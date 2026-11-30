@@ -16,6 +16,17 @@ import {
   Network,
   Search,
   ShieldCheck,
+  Activity,
+  Archive,
+  Bell,
+  Container,
+  KeyRound,
+  Radio,
+  Route,
+  Shield,
+  Waypoints,
+  Warehouse,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -52,6 +63,18 @@ const TYPE_ICONS: Record<ComponentType, LucideIcon> = {
   search_index: Search,
   scheduler: Clock,
   external_service: Cloud,
+  dns: Route,
+  waf: Shield,
+  nat_gateway: Waypoints,
+  vpc_endpoint: Network,
+  serverless_function: Workflow,
+  container_platform: Container,
+  stream_platform: Radio,
+  data_warehouse: Warehouse,
+  notification_service: Bell,
+  observability: Activity,
+  secrets_manager: KeyRound,
+  backup_service: Archive,
 };
 
 export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {

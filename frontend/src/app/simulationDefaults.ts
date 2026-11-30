@@ -27,6 +27,18 @@ const DEFAULTS: Record<Component['type'], Record<string, string>> = {
   search_index: { capacity_rps: '1200', hourly_cost_usd: '0.18', latency_ms: '35', replicas: '1' },
   scheduler: { capacity_rps: '300', hourly_cost_usd: '0.04', latency_ms: '50', replicas: '1' },
   external_service: { capacity_rps: '1000', hourly_cost_usd: '0.02', latency_ms: '80', replicas: '1' },
+  dns: { capacity_rps: '100000', hourly_cost_usd: '0.50', latency_ms: '5', replicas: '1' },
+  waf: { capacity_rps: '10000', hourly_cost_usd: '5.00', latency_ms: '5', replicas: '1' },
+  nat_gateway: { capacity_rps: '10000', hourly_cost_usd: '0.045', latency_ms: '2', replicas: '1' },
+  vpc_endpoint: { capacity_rps: '10000', hourly_cost_usd: '0.01', latency_ms: '2', replicas: '1' },
+  serverless_function: { capacity_rps: '5000', hourly_cost_usd: '0.20', latency_ms: '50', replicas: '1' },
+  container_platform: { capacity_rps: '3000', hourly_cost_usd: '0.10', latency_ms: '20', replicas: '1' },
+  stream_platform: { capacity_rps: '5000', hourly_cost_usd: '0.05', latency_ms: '10', replicas: '1' },
+  data_warehouse: { capacity_rps: '500', hourly_cost_usd: '0.25', latency_ms: '200', replicas: '1' },
+  notification_service: { capacity_rps: '5000', hourly_cost_usd: '0.50', latency_ms: '30', replicas: '1' },
+  observability: { capacity_rps: '5000', hourly_cost_usd: '0.03', latency_ms: '20', replicas: '1' },
+  secrets_manager: { capacity_rps: '5000', hourly_cost_usd: '0.40', latency_ms: '10', replicas: '1' },
+  backup_service: { capacity_rps: '1000', hourly_cost_usd: '0.05', latency_ms: '100', replicas: '1' },
 };
 
 export function defaultAttributesForType(type: Component['type']): Record<string, string> {

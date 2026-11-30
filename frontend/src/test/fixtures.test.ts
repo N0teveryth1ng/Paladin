@@ -29,6 +29,18 @@ const COMPONENT_TYPES = [
   'search_index',
   'scheduler',
   'external_service',
+  'dns',
+  'waf',
+  'nat_gateway',
+  'vpc_endpoint',
+  'serverless_function',
+  'container_platform',
+  'stream_platform',
+  'data_warehouse',
+  'notification_service',
+  'observability',
+  'secrets_manager',
+  'backup_service',
 ] as const;
 
 const CONNECTION_TYPES = ['sync', 'async'] as const;

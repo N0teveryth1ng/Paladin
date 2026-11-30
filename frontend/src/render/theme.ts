@@ -26,6 +26,18 @@ export const TYPE_TOKENS: Record<ComponentType, TypeToken> = {
   search_index: { glyph: 'SX', light: '#347B68', dark: '#74C7A7' },
   scheduler: { glyph: 'SC', light: '#347B68', dark: '#74C7A7' },
   external_service: { glyph: 'EX', light: '#475569', dark: '#AAB3BB' },
+  dns: { glyph: 'DN', light: '#0E7490', dark: '#67E8F9' },
+  waf: { glyph: 'WF', light: '#B91C1C', dark: '#FCA5A5' },
+  nat_gateway: { glyph: 'NG', light: '#0369A1', dark: '#7DD3FC' },
+  vpc_endpoint: { glyph: 'VP', light: '#0F766E', dark: '#5EEAD4' },
+  serverless_function: { glyph: 'FN', light: '#7C3AED', dark: '#C4B5FD' },
+  container_platform: { glyph: 'CP', light: '#2563EB', dark: '#93C5FD' },
+  stream_platform: { glyph: 'SP', light: '#9333EA', dark: '#D8B4FE' },
+  data_warehouse: { glyph: 'DW', light: '#A16207', dark: '#FCD34D' },
+  notification_service: { glyph: 'NS', light: '#C2410C', dark: '#FDBA74' },
+  observability: { glyph: 'OB', light: '#15803D', dark: '#86EFAC' },
+  secrets_manager: { glyph: 'SM', light: '#BE123C', dark: '#FDA4AF' },
+  backup_service: { glyph: 'BK', light: '#4D7C0F', dark: '#BEF264' },
 };
 
 export const COMPONENT_TYPES = Object.keys(TYPE_TOKENS) as ComponentType[];

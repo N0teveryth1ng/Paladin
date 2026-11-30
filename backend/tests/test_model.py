@@ -63,7 +63,7 @@ def test_full_coverage_fixture_uses_all_fourteen_component_types() -> None:
 
     used = {c.type for c in draft.components}
     assert used == set(ComponentType), f"missing types: {set(ComponentType) - used}"
-    assert len(ComponentType) == 14
+    assert len(ComponentType) == 26
     assert len({c.id for c in draft.components}) == len(draft.components)
 
     connection_types = {c.type for c in draft.connections}

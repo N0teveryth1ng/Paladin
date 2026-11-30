@@ -31,6 +31,18 @@ class ComponentType(str, Enum):
     SEARCH_INDEX = "search_index"
     SCHEDULER = "scheduler"
     EXTERNAL_SERVICE = "external_service"
+    DNS = "dns"
+    WAF = "waf"
+    NAT_GATEWAY = "nat_gateway"
+    VPC_ENDPOINT = "vpc_endpoint"
+    SERVERLESS_FUNCTION = "serverless_function"
+    CONTAINER_PLATFORM = "container_platform"
+    STREAM_PLATFORM = "stream_platform"
+    DATA_WAREHOUSE = "data_warehouse"
+    NOTIFICATION_SERVICE = "notification_service"
+    OBSERVABILITY = "observability"
+    SECRETS_MANAGER = "secrets_manager"
+    BACKUP_SERVICE = "backup_service"
 
 
 class ConnectionType(str, Enum):

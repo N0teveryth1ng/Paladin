@@ -2,7 +2,7 @@ import type { ArchitectureDraft, Component, Connection, Group } from '../types/a
 import type { PatchOperation } from '../api/types';
 import { fillSimulationAttributes } from './simulationDefaults';
 
-const COMPONENT_TYPES = new Set(['client','api_gateway','load_balancer','service','worker','database','cache','message_queue','object_storage','cdn','auth_provider','search_index','scheduler','external_service']);
+const COMPONENT_TYPES = new Set(['client','api_gateway','load_balancer','service','worker','database','cache','message_queue','object_storage','cdn','auth_provider','search_index','scheduler','external_service','dns','waf','nat_gateway','vpc_endpoint','serverless_function','container_platform','stream_platform','data_warehouse','notification_service','observability','secrets_manager','backup_service']);
 const CONNECTION_TYPES = new Set(['sync', 'async']);
 
 function cloneDraft(draft: ArchitectureDraft): ArchitectureDraft {

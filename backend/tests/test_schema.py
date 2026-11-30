@@ -123,7 +123,7 @@ def test_component_type_enum_has_exactly_fourteen_values() -> None:
     schema = build_generation_schema()
     node = schema["$defs"]["ComponentType"]
 
-    assert len(node["enum"]) == 14
+    assert len(node["enum"]) == 26
     assert set(node["enum"]) == {member.value for member in ComponentType}
 
 

@@ -44,6 +44,18 @@ const EXPECTED: Array<[Component['type'], Record<string, string>]> = [
   ['search_index', { capacity_rps: '1200', hourly_cost_usd: '0.18', latency_ms: '35', replicas: '1' }],
   ['scheduler', { capacity_rps: '300', hourly_cost_usd: '0.04', latency_ms: '50', replicas: '1' }],
   ['external_service', { capacity_rps: '1000', hourly_cost_usd: '0.02', latency_ms: '80', replicas: '1' }],
+  ['dns', { capacity_rps: '1000', hourly_cost_usd: '0.00', latency_ms: '10', replicas: '1' }],
+  ['waf', { capacity_rps: '1000', hourly_cost_usd: '0.00', latency_ms: '10', replicas: '1' }],
+  ['nat_gateway', { capacity_rps: '1000', hourly_cost_usd: '0.00', latency_ms: '10', replicas: '1' }],
+  ['vpc_endpoint', { capacity_rps: '1000', hourly_cost_usd: '0.00', latency_ms: '10', replicas: '1' }],
+  ['serverless_function', { capacity_rps: '1000', hourly_cost_usd: '0.00', latency_ms: '10', replicas: '1' }],
+  ['container_platform', { capacity_rps: '1000', hourly_cost_usd: '0.00', latency_ms: '10', replicas: '1' }],
+  ['stream_platform', { capacity_rps: '1000', hourly_cost_usd: '0.00', latency_ms: '10', replicas: '1' }],
+  ['data_warehouse', { capacity_rps: '1000', hourly_cost_usd: '0.00', latency_ms: '10', replicas: '1' }],
+  ['notification_service', { capacity_rps: '1000', hourly_cost_usd: '0.00', latency_ms: '10', replicas: '1' }],
+  ['observability', { capacity_rps: '1000', hourly_cost_usd: '0.00', latency_ms: '10', replicas: '1' }],
+  ['secrets_manager', { capacity_rps: '1000', hourly_cost_usd: '0.00', latency_ms: '10', replicas: '1' }],
+  ['backup_service', { capacity_rps: '1000', hourly_cost_usd: '0.00', latency_ms: '10', replicas: '1' }],
 ];
 
 describe('simulation defaults', () => {

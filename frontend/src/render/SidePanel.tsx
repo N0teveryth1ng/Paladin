@@ -12,7 +12,7 @@ import type { Selection } from './selection';
 const COMPONENT_TYPES: ComponentType[] = [
   'client', 'api_gateway', 'load_balancer', 'service', 'worker', 'database', 'cache',
   'message_queue', 'object_storage', 'cdn', 'auth_provider', 'search_index', 'scheduler',
-  'external_service',
+  'external_service', 'dns', 'waf', 'nat_gateway', 'vpc_endpoint', 'serverless_function', 'container_platform', 'stream_platform', 'data_warehouse', 'notification_service', 'observability', 'secrets_manager', 'backup_service',
 ];
 
 const fieldClass =
