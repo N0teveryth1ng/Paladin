@@ -328,7 +328,7 @@ def _canonical_generated_id(raw: str, prefix: str) -> str:
             break
     else:
         body = cleaned
-    body = _clean_generated_id(body)[:_ID_BODY_LIMIT] or "generated"
+    body = _clean_generated_id(body)[:_ID_BODY_LIMIT].rstrip("_") or "generated"
     return prefix + body
 
 

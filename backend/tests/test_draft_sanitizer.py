@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 from app.api.draft_sanitizer import sanitize_request_body
+
+LONG_CONNECTION_ID = "cnx_api_dependency_cmp_circuit_breaker_auto_1"
+COLLIDING_CONNECTION_ID = "cnx_api_dependency_cmp_circuit_breaker_auto_2"
+SHORT_CONNECTION_ID = "cnx_api_dependency_cmp_circuit_breaker_auto"
+COLLISION_SUFFIX_ID = "cnx_api_dependency_cmp_circuit_breaker_aut_2"
 
 
 def _element(
@@ -304,3 +310,113 @@ def test_input_is_never_mutated() -> None:
     assert result is not body
     assert result["current_architecture"] is not body["current_architecture"]
     assert result["canvas_graph"]["nodes"][0] is not body["canvas_graph"]["nodes"][0]
+
+
+def test_stale_long_connection_id_is_truncated_everywhere() -> None:
+    draft = _draft()
+    draft["connections"][0]["id"] = LONG_CONNECTION_ID
+    draft["assumptions"][0]["elementRefs"] = [LONG_CONNECTION_ID]
+    body = {
+        "current_architecture": draft,
+        "canvas_graph": {
+            "nodes": [],
+            "edges": [
+                {
+                    "id": LONG_CONNECTION_ID,
+                    "source": "c_client",
+                    "target": "node_db",
+                    "data": {
+                        "edge": {
+                            "id": LONG_CONNECTION_ID,
+                            "from": "c_client",
+                            "to": "node_db",
+                        }
+                    },
+                }
+            ],
+        },
+        "selected_id": LONG_CONNECTION_ID,
+        "simulation": {
+            "events": [{"component_id": "c_client", "connection_id": LONG_CONNECTION_ID}],
+            "validation": {"checks": [{"connection_ids": [LONG_CONNECTION_ID]}]},
+        },
+    }
+
+    result = sanitize_request_body(body)
+    arch = result["current_architecture"]
+    connection_id = arch["connections"][0]["id"]
+    edge = result["canvas_graph"]["edges"][0]
+
+    assert connection_id == SHORT_CONNECTION_ID
+    assert re.fullmatch(r"cnx_[a-z0-9_]{1,40}", connection_id)
+    assert len(connection_id[4:]) <= 40
+    assert arch["assumptions"][0]["element_refs"][0] == SHORT_CONNECTION_ID
+    assert edge["id"] == SHORT_CONNECTION_ID
+    assert edge["data"]["edge"]["id"] == SHORT_CONNECTION_ID
+    assert result["selected_id"] == SHORT_CONNECTION_ID
+    assert result["simulation"]["events"][0]["connection_id"] == SHORT_CONNECTION_ID
+    assert result["simulation"]["validation"]["checks"][0]["connection_ids"] == [
+        SHORT_CONNECTION_ID
+    ]
+
+
+def test_colliding_long_connection_ids_get_deterministic_suffixes() -> None:
+    draft = _draft()
+    draft["connections"][0]["id"] = LONG_CONNECTION_ID
+    draft["connections"].append(
+        {**draft["connections"][0], "id": COLLIDING_CONNECTION_ID, "label": "query again"}
+    )
+    draft["assumptions"][0]["elementRefs"] = [LONG_CONNECTION_ID, COLLIDING_CONNECTION_ID]
+    body = {
+        "current_architecture": draft,
+        "canvas_graph": {
+            "nodes": [],
+            "edges": [
+                {"id": LONG_CONNECTION_ID, "source": "c_client", "target": "node_db"},
+                {
+                    "id": COLLIDING_CONNECTION_ID,
+                    "source": "c_client",
+                    "target": "node_db",
+                    "data": {
+                        "edge": {
+                            "id": COLLIDING_CONNECTION_ID,
+                            "from": "c_client",
+                            "to": "node_db",
+                        }
+                    },
+                },
+            ],
+        },
+        "selected_id": COLLIDING_CONNECTION_ID,
+        "simulation": {
+            "events": [
+                {"component_id": "c_client", "connection_id": LONG_CONNECTION_ID},
+                {"component_id": "c_client", "connection_id": COLLIDING_CONNECTION_ID},
+            ],
+            "validation": {
+                "checks": [
+                    {"connection_ids": [LONG_CONNECTION_ID, COLLIDING_CONNECTION_ID]}
+                ]
+            },
+        },
+    }
+
+    result = sanitize_request_body(body)
+    arch = result["current_architecture"]
+    ids = [item["id"] for item in arch["connections"]]
+    edges = result["canvas_graph"]["edges"]
+
+    assert ids == [SHORT_CONNECTION_ID, COLLISION_SUFFIX_ID]
+    assert re.fullmatch(r"cnx_[a-z0-9_]{1,40}", ids[1])
+    assert len(ids[1][4:]) <= 40
+    assert arch["assumptions"][0]["element_refs"] == [SHORT_CONNECTION_ID, COLLISION_SUFFIX_ID]
+    assert [edge["id"] for edge in edges] == [SHORT_CONNECTION_ID, COLLISION_SUFFIX_ID]
+    assert edges[1]["data"]["edge"]["id"] == COLLISION_SUFFIX_ID
+    assert result["selected_id"] == COLLISION_SUFFIX_ID
+    assert [
+        event["connection_id"] for event in result["simulation"]["events"]
+    ] == [SHORT_CONNECTION_ID, COLLISION_SUFFIX_ID]
+    assert result["simulation"]["validation"]["checks"][0]["connection_ids"] == [
+        SHORT_CONNECTION_ID,
+        COLLISION_SUFFIX_ID,
+    ]

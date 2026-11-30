@@ -12,6 +12,8 @@ import type { ArchitectureDraft } from '../types/architecture.generated';
 
 type AnyRecord = Record<string, any>;
 
+const ID_BODY_LIMIT = 40;
+
 const COLLECTION_PREFIXES: Record<string, string> = {
   requirements: 'req_',
   components: 'cmp_',
@@ -79,15 +81,47 @@ function clone<T>(value: T): T {
 }
 
 function cleanToken(raw: string): string {
-  return raw.trim().toLowerCase().replace(/[\s-]+/g, '_').replace(/_+/g, '_');
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_')
+    .replace(/[^a-z0-9_]/g, '')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '');
 }
 
 function normalizeId(raw: unknown, collection: string): unknown {
   if (typeof raw !== 'string') return raw;
   const value = cleanToken(raw);
   const prefix = KNOWN_PREFIXES.find((candidate) => value.startsWith(candidate));
-  if (prefix === undefined) return value;
-  return `${COLLECTION_PREFIXES[collection]}${value.slice(prefix.length)}`;
+  const body = (prefix === undefined ? value : value.slice(prefix.length))
+    .slice(0, ID_BODY_LIMIT)
+    .replace(/_+$/, '');
+  return `${COLLECTION_PREFIXES[collection]}${body || 'generated'}`;
+}
+
+function uniqueId(raw: unknown, collection: string, used: Set<string>): unknown {
+  if (typeof raw !== 'string') return raw;
+  const base = normalizeId(raw, collection) as string;
+  if (!used.has(base)) {
+    used.add(base);
+    return base;
+  }
+
+  const canonicalPrefix = COLLECTION_PREFIXES[collection];
+  const body = base.slice(canonicalPrefix.length);
+  let candidate = base;
+  let suffixIndex = 2;
+  while (used.has(candidate)) {
+    const suffix = `_${suffixIndex}`;
+    const shortened = body
+      .slice(0, Math.max(0, ID_BODY_LIMIT - suffix.length))
+      .replace(/_+$/, '');
+    candidate = `${canonicalPrefix}${shortened}${suffix}`;
+    suffixIndex += 1;
+  }
+  used.add(candidate);
+  return candidate;
 }
 
 function moveAlias(item: AnyRecord, alias: string, canonical: string): void {
@@ -112,9 +146,12 @@ function mapField(item: AnyRecord, key: string, remap: Map<string, string>): voi
 
 function registerRemap(old: unknown, next: unknown, remap: Map<string, string>): void {
   if (typeof old !== 'string' || typeof next !== 'string' || old === next) return;
+  // A duplicate raw ID must keep the first canonical target so references stay
+  // attached to the element that was declared first.
+  if (remap.has(old)) return;
   remap.set(old, next);
   const cleaned = cleanToken(old);
-  if (cleaned !== old) remap.set(cleaned, next);
+  if (cleaned !== old && !remap.has(cleaned)) remap.set(cleaned, next);
 }
 
 function coerceAttributeValue(value: unknown): unknown {
@@ -162,15 +199,21 @@ function normalizeDraftInternal(draft: ArchitectureDraft): {
 } {
   const copy = clone(draft) as AnyRecord;
   const remap = new Map<string, string>();
+  const usedIds = new Map<string, Set<string>>(
+    Object.keys(COLLECTION_PREFIXES).map(
+      (collection): [string, Set<string>] => [collection, new Set<string>()],
+    ),
+  );
 
   for (const [collection] of Object.entries(COLLECTION_PREFIXES)) {
+    const used = usedIds.get(collection) ?? new Set<string>();
     const items = Array.isArray(copy[collection]) ? copy[collection] : [];
     for (const item of items) {
       if (!isRecord(item)) continue;
       moveAlias(item, 'nodeId', 'id');
       moveAlias(item, 'elementId', 'id');
       if (!('id' in item)) continue;
-      const next = normalizeId(item.id, collection);
+      const next = uniqueId(item.id, collection, used);
       registerRemap(item.id, next, remap);
       item.id = next;
     }
@@ -319,11 +362,11 @@ function normalizeCanvasGraph(
     if (!isRecord(edge)) continue;
     moveAlias(edge, 'nodeId', 'id');
     moveAlias(edge, 'elementId', 'id');
-    if ('id' in edge) edge.id = normalizeId(edge.id, 'connections');
+    if ('id' in edge) edge.id = normalizeId(mapId(edge.id, remap), 'connections');
     for (const key of ['source', 'target']) mapField(edge, key, remap);
     const nested = isRecord(edge.data) ? edge.data.edge : null;
     if (isRecord(nested)) {
-      if ('id' in nested) nested.id = normalizeId(nested.id, 'connections');
+      if ('id' in nested) nested.id = normalizeId(mapId(nested.id, remap), 'connections');
       for (const key of ['from', 'to']) mapField(nested, key, remap);
     }
   }

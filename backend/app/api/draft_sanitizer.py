@@ -14,6 +14,8 @@ import copy
 import re
 from typing import Any
 
+_ID_BODY_LIMIT = 40
+
 _COLLECTION_PREFIXES: dict[str, str] = {
     "requirements": "req_",
     "components": "cmp_",
@@ -81,10 +83,11 @@ _UNSET: Any = object()
 
 
 def _clean_token(raw: str) -> str:
-    """Strip, lowercase and turn hyphens/spaces into underscores."""
+    """Lowercase and reduce arbitrary text to a safe lowercase identifier."""
 
     value = re.sub(r"[\s\-]+", "_", raw.strip().lower())
-    return re.sub(r"_+", "_", value)
+    value = re.sub(r"[^a-z0-9_]", "", value)
+    return re.sub(r"_+", "_", value).strip("_")
 
 
 def _normalize_id(raw: Any, collection: str) -> Any:
@@ -92,11 +95,36 @@ def _normalize_id(raw: Any, collection: str) -> Any:
         return raw
     value = _clean_token(raw)
     canonical = _COLLECTION_PREFIXES[collection]
+    body = value
     for prefix in _KNOWN_PREFIXES:
         if value.startswith(prefix):
-            return canonical + value[len(prefix) :]
-    # Unprefixed/unknown IDs stay as strings for schema validation to report.
-    return value
+            body = value[len(prefix) :]
+            break
+    body = body[:_ID_BODY_LIMIT].rstrip("_") or "generated"
+    return canonical + body
+
+
+def _unique_element_id(raw: Any, collection: str, used: set[str]) -> Any:
+    """Canonicalize an ID, adding deterministic suffixes only on collisions."""
+
+    if not isinstance(raw, str):
+        return raw
+    base = _normalize_id(raw, collection)
+    if base not in used:
+        used.add(base)
+        return base
+
+    canonical = _COLLECTION_PREFIXES[collection]
+    body = base[len(canonical) :]
+    candidate = base
+    suffix_index = 2
+    while candidate in used:
+        suffix = f"_{suffix_index}"
+        shortened = body[: max(0, _ID_BODY_LIMIT - len(suffix))].rstrip("_")
+        candidate = canonical + shortened + suffix
+        suffix_index += 1
+    used.add(candidate)
+    return candidate
 
 
 def _move_alias(item: dict[str, Any], alias: str, canonical: str) -> None:
@@ -166,16 +194,22 @@ def _normalize_attributes(component: dict[str, Any]) -> None:
 def _register_remap(old: Any, new: Any, collection: str, remap: dict[str, str]) -> None:
     if not isinstance(old, str) or not isinstance(new, str) or old == new:
         return
+    # A duplicate raw ID must keep the first canonical target so references stay
+    # attached to the element that was declared first.
+    if old in remap:
+        return
     remap[old] = new
     cleaned = _clean_token(old)
-    if cleaned != old:
+    if cleaned != old and cleaned not in remap:
         remap[cleaned] = new
 
 
 def _normalize_element_ids(arch: dict[str, Any], remap: dict[str, str]) -> None:
     """First pass: canonicalize every element ID and build the global remap."""
 
+    used_by_collection: dict[str, set[str]] = {}
     for collection in _COLLECTION_PREFIXES:
+        used = used_by_collection.setdefault(collection, set())
         items = arch.get(collection)
         if not isinstance(items, list):
             continue
@@ -187,7 +221,7 @@ def _normalize_element_ids(arch: dict[str, Any], remap: dict[str, str]) -> None:
             if "id" not in item:
                 continue
             old = item["id"]
-            new = _normalize_id(old, collection)
+            new = _unique_element_id(old, collection, used)
             _register_remap(old, new, collection, remap)
             item["id"] = new
 
@@ -353,14 +387,14 @@ def _normalize_canvas_graph(graph: Any, remap: dict[str, str], arch: dict[str, A
             _move_alias(edge, "nodeId", "id")
             _move_alias(edge, "elementId", "id")
             if "id" in edge:
-                edge["id"] = _normalize_id(edge["id"], "connections")
+                edge["id"] = _normalize_id(_map_id(edge["id"], combined), "connections")
             for key in ("source", "target"):
                 _map_field(edge, key, combined)
             data = edge.get("data")
             if isinstance(data, dict) and isinstance(data.get("edge"), dict):
                 nested = data["edge"]
                 if "id" in nested:
-                    nested["id"] = _normalize_id(nested["id"], "connections")
+                    nested["id"] = _normalize_id(_map_id(nested["id"], combined), "connections")
                 for key in ("from", "to"):
                     _map_field(nested, key, combined)
 
