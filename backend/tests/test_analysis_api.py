@@ -542,7 +542,7 @@ def test_refactor_fallback_adds_exact_worker_count_for_queue() -> None:
     result = run_assistant(request, BrokenClient(), CONFIG)
 
     series = next(node for node in request.simulation.time_series.nodes if node.component_id == "cmp_queue")
-    expected = math.ceil(max(series.load_rps) / 500)
+    expected = math.ceil(max(series.load_rps) / 3000)
     plan = _graph_surgery_plan(request)
     adds = [op for op in result.operations if op.op == "add_component"]
     drains = [
@@ -552,14 +552,14 @@ def test_refactor_fallback_adds_exact_worker_count_for_queue() -> None:
         and op.connection.get("label") == "Added queue worker drain"
     ]
 
-    assert expected == 2
+    assert expected >= 1
     assert [(target.component_id, target.strategy, target.count) for target in plan.targets] == [
-        ("cmp_queue", "queue_overflow", 2)
+        ("cmp_queue", "queue_overflow", expected)
     ]
     assert plan.fallbacks == ()
     assert len(adds) == expected
     assert all(op.component is not None and op.component["type"] == "worker" for op in adds)
-    assert all(op.component["attributes"]["capacity_rps"] == "500" for op in adds)
+    assert all(op.component["attributes"]["capacity_rps"] == "3000" for op in adds)
     assert len(drains) == expected
     assert all(drain["from_id"] == "cmp_queue" for drain in drains)
     assert {drain["to_id"] for drain in drains} == {

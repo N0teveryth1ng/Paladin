@@ -975,7 +975,7 @@ def _comprehensive_repairs(request: AssistantRequest) -> tuple[TopologyRepair, .
             required.append(int(math.ceil(utilization * current_replicas)))
         if component_id in hot_path_ids:
             required.append(2)
-        count = min(9999, max(required))
+        count = min(20, max(required))
         rule_name = (
             "throughput_overflow/single_replica_hot_path"
             if component_id in hot_path_ids else "throughput_overflow"

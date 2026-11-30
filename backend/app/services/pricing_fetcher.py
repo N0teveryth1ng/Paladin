@@ -25,7 +25,7 @@ FALLBACK_COMPUTE_BY_TYPE: dict[str, float] = {
     "cache": 0.12,
     "message_queue": 0.09,
     "object_storage": 0.023,
-    "cdn": 0.15,
+    "cdn": 0.085,  # $/GB transferred flat rate fallback
     "auth_provider": 0.07,
     "search_index": 0.18,
     "scheduler": 0.04,

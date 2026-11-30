@@ -9,6 +9,7 @@ functions never mutate the supplied draft.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections import deque
@@ -43,12 +44,12 @@ DEFAULT_ATTRIBUTES: dict[str, dict[str, str]] = {
     "api_gateway": {"capacity_rps": "3000", "hourly_cost_usd": "0.08", "latency_ms": "10", "replicas": "1"},
     "load_balancer": {"capacity_rps": "8000", "hourly_cost_usd": "0.12", "latency_ms": "5", "replicas": "1"},
     "service": {"capacity_rps": "1000", "hourly_cost_usd": "0.10", "latency_ms": "25", "replicas": "1"},
-    "worker": {"capacity_rps": "500", "hourly_cost_usd": "0.06", "latency_ms": "40", "replicas": "1"},
+    "worker": {"capacity_rps": "3000", "hourly_cost_usd": "0.06", "latency_ms": "40", "replicas": "1"},
     "database": {"capacity_rps": "800", "hourly_cost_usd": "0.25", "latency_ms": "15", "replicas": "1"},
     "cache": {"capacity_rps": "5000", "hourly_cost_usd": "0.12", "latency_ms": "2", "replicas": "1"},
     "message_queue": {"capacity_rps": "4000", "hourly_cost_usd": "0.09", "latency_ms": "8", "replicas": "1"},
     "object_storage": {"capacity_rps": "2000", "hourly_cost_usd": "0.05", "latency_ms": "30", "replicas": "1"},
-    "cdn": {"capacity_rps": "10000", "hourly_cost_usd": "0.15", "latency_ms": "3", "replicas": "1"},
+    "cdn": {"capacity_rps": "10000", "hourly_cost_usd": "0.085", "latency_ms": "3", "replicas": "1"},
     "auth_provider": {"capacity_rps": "1500", "hourly_cost_usd": "0.07", "latency_ms": "20", "replicas": "1"},
     "search_index": {"capacity_rps": "1200", "hourly_cost_usd": "0.18", "latency_ms": "35", "replicas": "1"},
     "scheduler": {"capacity_rps": "300", "hourly_cost_usd": "0.04", "latency_ms": "50", "replicas": "1"},
@@ -249,9 +250,12 @@ def effective_attributes(component: Component) -> dict[str, str]:
     return result
 
 
+MAX_REPLICAS = 20
+
+
 def _replicas(attributes: dict[str, str]) -> int:
     value = _parse_number(attributes.get("replicas"), integer=True, minimum=1)
-    return max(1, int(value or 1))
+    return min(MAX_REPLICAS, max(1, int(value or 1)))
 
 
 def _unit_cost(attributes: dict[str, str]) -> float:
@@ -1379,6 +1383,8 @@ STORAGE_RATE_PER_GB_MONTH: dict[str, float] = {
 }
 
 EGRESS_RATE_PER_GB_USD = 0.02
+CDN_FLAT_RATE_PER_GB_USD = 0.085
+NON_REPLICA_COST_TYPES = frozenset({"cdn", "object_storage", "message_queue"})
 DEFAULT_PAYLOAD_SIZE_KB = 1.0
 
 
@@ -1458,9 +1464,25 @@ def analyze_cost(request: CostRequest) -> CostResult:
     for component in components:
         attributes = effective_attributes(component)
         replicas = _replicas(attributes)
+        comp_type = _type_name(component)
         unit_cost, basis = _lookup_hourly_rate(component, attributes, pricing_rates, pricing_compute_by_type)
-        compute_hourly = unit_cost * replicas
-        compute_monthly = compute_hourly * MONTHLY_HOURS
+
+        if comp_type == "cdn":
+            transferred_gb_monthly = peak_rps * duration_s * payload_kb / 1024.0 / 1024.0 * monthly_scale
+            compute_monthly = transferred_gb_monthly * CDN_FLAT_RATE_PER_GB_USD
+            compute_hourly = compute_monthly / MONTHLY_HOURS if MONTHLY_HOURS else 0.0
+            unit_cost = CDN_FLAT_RATE_PER_GB_USD
+            basis = f"cdn_flat_rate_${CDN_FLAT_RATE_PER_GB_USD}/gb"
+            replicas = 1
+        elif comp_type in NON_REPLICA_COST_TYPES:
+            # Managed services: do not multiply by replicas.
+            compute_hourly = unit_cost
+            compute_monthly = compute_hourly * MONTHLY_HOURS
+            basis = basis + " (no replica multiplier)"
+        else:
+            compute_hourly = unit_cost * replicas
+            compute_monthly = compute_hourly * MONTHLY_HOURS
+
         # Storage: $/GB-month applied to estimated stored/written volume.
         storage_monthly = _storage_monthly_cost(component, attributes, peak_rps, duration_s, payload_kb)
         monthly = compute_monthly + storage_monthly
@@ -1472,7 +1494,7 @@ def analyze_cost(request: CostRequest) -> CostResult:
             CostItem(
                 component_id=component.id,
                 name=component.name,
-                type=_type_name(component),
+                type=comp_type,
                 replicas=replicas,
                 unit_cost_usd=_round2(unit_cost),
                 hourly_cost_usd=_round2(hourly),
@@ -1498,6 +1520,8 @@ def analyze_cost(request: CostRequest) -> CostResult:
     updated_at = None
     if pricing.updated_at is not None:
         updated_at = datetime.fromtimestamp(pricing.updated_at, tz=timezone.utc).date().isoformat()
+    if monthly_total > 10000 and len(components) < 50:
+        logging.warning("Cost calculation sanity check failed. Check replica scaling logic.")
     return CostResult(
         hourly_total_usd=_round2(hourly_total),
         monthly_total_usd=_round2(monthly_total),
