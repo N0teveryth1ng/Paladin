@@ -59,6 +59,7 @@ Patch operations (only for kind="small_edit"):
 - {"op":"remove_group","id":"<existing id>"}
 
 Rules:
+- You must ALWAYS return a nodes and edges array in the JSON payload, even if the user asks for a faulty architecture. In this assistant API that means: for small_edit/review produce concrete operations that add/update the required components (nodes) and connections (edges); for major_redesign produce a redesign_prompt that will generate the full nodes and edges; never reply with only text claiming you changed/designed the diagram when the JSON payload has no operations/nodes/edges.
 - NEVER hallucinate IDs. Every from_id/to_id/id used to update, remove or connect must be an ID that appears in the supplied current architecture JSON, or an ID you create in the same operations array. Do not invent IDs such as "api_1", "queue_1", "c1" unless you also add that exact component in the same patch.
 - For connections, both endpoints must be real component IDs from the graph or newly added components in the same patch. A missing or misspelled endpoint is a validation failure.
 - Use existing IDs when updating/removing. For new IDs, use short unique ids prefixed c_/x_/g_.

@@ -6,6 +6,7 @@ import { Input, Textarea } from '../components/ui/input';
 import { cn } from '../lib/utils';
 import {
   ApiRequestError,
+  AssistantJsonParseError,
   analyzeCost as analyzeCostApi,
   analyzeSecurity as analyzeSecurityApi,
   createRun,
@@ -855,6 +856,22 @@ export default function App() {
     // Builder Agent output gets the pinned simulation attributes without
     // touching its issues or validator metadata.
     const enriched: RunResult = { ...payload, draft: withSimulationDefaults(payload.draft) };
+    if (!enriched.draft.components || enriched.draft.components.length === 0) {
+      console.error('[builder] empty nodes/components in generation result', JSON.stringify(payload));
+      generationRef.current += 1;
+      setRunError({ code: 'schema_invalid', message: 'The AI returned a diagram with no nodes/edges.' });
+      const activeChatRun = activeChatRunRef.current;
+      if (activeChatRun !== null) {
+        updateChatMessage(activeChatRun.assistantId, {
+          status: 'failed',
+          activity: 'design',
+          text: 'Failed to render the diagram. The AI returned an empty diagram (no nodes/edges).',
+        });
+        activeChatRunRef.current = null;
+      }
+      finishRun();
+      return;
+    }
     try {
       const layout = await layoutArchitecture(enriched.draft);
       if (generationRef.current !== mine) return;
@@ -1518,6 +1535,43 @@ export default function App() {
           return;
         }
 
+        if (response.kind === 'small_edit' && response.operations.length === 0) {
+          console.error('[assist] empty operations for small_edit', JSON.stringify(response));
+          updateChatMessage(assistantId, {
+            text: 'Failed to render the diagram. The AI returned an incomplete response (no diagram operations).',
+            status: 'failed',
+            activity: 'chat',
+          });
+          setPlanStep('idle');
+          return;
+        }
+
+        if (response.kind !== 'chat' && response.kind !== 'review' && response.operations.length === 0) {
+          console.error('[assist] missing nodes/operations', JSON.stringify(response));
+          updateChatMessage(assistantId, {
+            text: 'Failed to render the diagram. The AI returned invalid JSON.',
+            status: 'failed',
+            activity: 'chat',
+          });
+          setPlanStep('idle');
+          return;
+        }
+
+        if (response.kind === 'chat' && response.operations.length === 0 && !hasArchitecture) {
+          const reply = (response.reply || '').toLowerCase();
+          const claimsBuild = /\b(i've added|i added|i've built|i built|i've designed|i designed|i've created|i created|here's the|here is the|diagram is ready|canvas is ready)\b/.test(reply);
+          if (claimsBuild) {
+            console.error('[assist] chat claimed build but no operations/nodes', JSON.stringify(response));
+            updateChatMessage(assistantId, {
+              text: 'Failed to render the diagram. The AI returned an incomplete response (no diagram nodes/edges).',
+              status: 'failed',
+              activity: 'chat',
+            });
+            setPlanStep('idle');
+            return;
+          }
+        }
+
         updateChatMessage(assistantId, {
           text: response.reply || 'I can help with that.',
           status: 'complete',
@@ -1527,8 +1581,11 @@ export default function App() {
         window.setTimeout(() => setPlanStep('idle'), 800);
       })
       .catch((cause: unknown) => {
+        console.error('[assist] request failed', cause);
         updateChatMessage(assistantId, {
-          text: cause instanceof ApiRequestError
+          text: cause instanceof AssistantJsonParseError
+            ? cause.message
+            : cause instanceof ApiRequestError
             ? `I couldn't get a reply: ${cause.message}`
             : cause instanceof Error && cause.message
               ? `I couldn't connect to the assistant. Your diagram was not changed. (${cause.message})`

@@ -106,6 +106,15 @@ export async function sendChat(
   return (await response.json()) as ChatResponse;
 }
 
+export class AssistantJsonParseError extends Error {
+  readonly raw: string;
+  constructor(raw: string) {
+    super('Failed to render the diagram. The AI returned invalid JSON.');
+    this.name = 'AssistantJsonParseError';
+    this.raw = raw;
+  }
+}
+
 export async function sendAssistant(request: AssistantRequest): Promise<AssistantResponse> {
   const response = await fetch(`${LOCAL_BACKEND_ORIGIN}/api/assist`, {
     method: 'POST',
@@ -113,7 +122,25 @@ export async function sendAssistant(request: AssistantRequest): Promise<Assistan
     body: JSON.stringify(request),
   });
   if (!response.ok) throw await readError(response);
-  return (await response.json()) as AssistantResponse;
+  const raw = await response.text();
+  let parsed: AssistantResponse & { nodes?: unknown; edges?: unknown };
+  try {
+    parsed = JSON.parse(raw) as AssistantResponse & { nodes?: unknown; edges?: unknown };
+  } catch (cause) {
+    console.error('[assist] invalid JSON response', raw, cause);
+    throw new AssistantJsonParseError(raw);
+  }
+  const nodes = (parsed as any).nodes;
+  const ops = (parsed as any).operations;
+  const hasNodes = Array.isArray(nodes) ? nodes.length > 0 : false;
+  const hasOps = Array.isArray(ops) ? ops.length > 0 : false;
+  if (!hasNodes && !hasOps && parsed.kind !== 'chat' && parsed.kind !== 'major_redesign') {
+    console.error('[assist] nodes/operations missing or empty', raw);
+  }
+  if (Array.isArray(nodes) && nodes.length === 0) {
+    console.error('[assist] nodes array is empty', raw);
+  }
+  return parsed as AssistantResponse;
 }
 
 export async function runSimulation(

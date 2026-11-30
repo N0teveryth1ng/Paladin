@@ -74,6 +74,9 @@ external_service
 
 ## Output
 
+You must ALWAYS return a nodes and edges array in the JSON payload, even if the user asks for a faulty architecture.
+In this schema, `components` are the nodes and `connections` are the edges; both arrays must be present and must contain the full architecture you describe (never return an empty design when the user asked you to design/build something).
+
 Satisfy the schema exactly: no extra fields, no omitted required fields, no
 comments. Ids are unique within their collection. Every id referenced by a
 connection or group must exist.
