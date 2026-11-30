@@ -2225,16 +2225,20 @@ export default function App() {
 
                 <PanelCard label="Node loads" meta={simulation === null ? undefined : `${simulation.node_loads.length} NODES`} bodyClassName="p-0">
                   <div className="chat-scrollbar overflow-x-auto">
-                    <table className="w-full min-w-[620px] border-collapse text-left">
+                    <table className="w-full min-w-[820px] border-collapse text-left">
                       <thead className="bg-white/[0.015]">
                         <tr>
-                          {['Component', 'Load (RPS)', 'Utilization', 'Replicas', 'Cost/hr'].map((column) => (
+                          {['Component', 'Load (RPS)', 'Utilization', 'Latency (ms)', 'Replicas', 'Cost/hr'].map((column) => (
                             <th key={column} className="border-b border-white/[0.06] px-4 py-2 text-[10px] font-medium uppercase tracking-[0.12em] text-zinc-500">{column}</th>
                           ))}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/[0.045]">
-                        {simulation?.node_loads.map((load) => (
+                        {simulation?.node_loads.map((load) => {
+                          const computeMs = load.compute_latency_ms ?? 0;
+                          const queueMs = load.queue_latency_ms ?? 0;
+                          const networkMs = load.network_latency_ms ?? 0;
+                          return (
                           <tr key={load.component_id} className="transition-colors hover:bg-white/[0.02]">
                             <td className="px-4 py-2.5">
                               <span className="block text-[11px] text-zinc-200">{load.name}</span>
@@ -2247,10 +2251,15 @@ export default function App() {
                               <span className={cn('font-mono text-[11px] tabular-nums', METRIC_TONES[utilizationTone(load.utilization)])}>{utilizationPercent(load.utilization)}%</span>
                               <UtilizationBar utilization={load.utilization} />
                             </td>
+                            <td className="px-4 py-2.5 font-mono text-[11px] tabular-nums text-zinc-300">
+                              <span className="block">{formatMetric(load.latency_ms, 1)}ms</span>
+                              <span className="mt-0.5 block text-[10px] text-zinc-600">Compute: {formatMetric(computeMs, 1)}ms, Queue: {formatMetric(queueMs, 1)}ms, Network: {formatMetric(networkMs, 1)}ms</span>
+                            </td>
                             <td className="px-4 py-2.5 font-mono text-[11px] tabular-nums text-zinc-400">{formatMetric(load.replicas)}</td>
                             <td className="px-4 py-2.5 font-mono text-[11px] tabular-nums text-zinc-400">${load.hourly_cost_usd.toFixed(2)}</td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                     {simulation !== null && simulation.node_loads.length === 0 ? (

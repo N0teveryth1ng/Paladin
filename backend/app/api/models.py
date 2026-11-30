@@ -80,6 +80,9 @@ class NodeLoad(BaseModel):
     bottleneck: bool
     replicas: int
     latency_ms: float
+    compute_latency_ms: float = 0.0
+    queue_latency_ms: float = 0.0
+    network_latency_ms: float = 0.0
     hourly_cost_usd: float
 
 

@@ -80,6 +80,10 @@ def _post_analysis(client: TestClient, path: str, draft: ArchitectureDraft, **ex
 
 def test_simulate_reports_low_capacity_bottleneck_without_selected_model() -> None:
     draft, _ = _draft(db_capacity="10")
+    # With capacity-weighted routing, keep cache comparably small so DB still receives bottlenecking traffic.
+    for component in draft.components:
+        if component.id == "cmp_cache":
+            component.attributes = {**(component.attributes or {}), "capacity_rps": "10"}
     app = create_app(bundle=None)
     with TestClient(app) as client:
         response = _post_analysis(client, "/api/simulate", draft, peak_rps=1000, duration_s=60)
@@ -212,6 +216,10 @@ def test_security_flags_least_privilege_violation() -> None:
 
 def test_assistant_messages_include_simulation_reference_context() -> None:
     draft, _ = _draft(db_capacity="10")
+    # With capacity-weighted routing, keep cache comparably small so DB still receives bottlenecking traffic.
+    for component in draft.components:
+        if component.id == "cmp_cache":
+            component.attributes = {**(component.attributes or {}), "capacity_rps": "10"}
     simulation = simulate(SimulationRequest(current_architecture=draft))
     request = AssistantRequest(
         message="Fix the bottleneck", current_architecture=draft, simulation=simulation

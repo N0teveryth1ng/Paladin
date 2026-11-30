@@ -125,6 +125,9 @@ export interface NodeLoad {
   bottleneck: boolean;
   replicas: number;
   latency_ms: number;
+  compute_latency_ms?: number;
+  queue_latency_ms?: number;
+  network_latency_ms?: number;
   hourly_cost_usd: number;
 }
 

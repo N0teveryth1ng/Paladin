@@ -1049,13 +1049,41 @@ def simulate(request: SimulationRequest) -> SimulationResult:
             explicit if explicit is not None else _group_region(component.id, groups)
         )
         regions.append(_canonical_region(raw_region))
-    cross_region_incoming = [0] * count
+
+    def _region_key(value: str | None) -> str | None:
+        if value is None:
+            return None
+        v = value.strip().lower().replace("_", "-")
+        return v or None
+
+    def _is_us_east_eu_west(a: str | None, b: str | None) -> bool:
+        ka, kb = _region_key(a), _region_key(b)
+        if ka is None or kb is None:
+            return False
+        def norm(x: str) -> str:
+            x = x.replace(" ", "-")
+            # normalize common forms like us-east-1, eu-west-1
+            if x.startswith("us-east"):
+                return "us-east"
+            if x.startswith("eu-west"):
+                return "eu-west"
+            return x
+        na, nb = norm(ka), norm(kb)
+        return (na == "us-east" and nb == "eu-west") or (na == "eu-west" and nb == "us-east")
+
+    # Per-incoming-edge network latency penalty (ms).
+    incoming_network_penalties: list[list[float]] = [[] for _ in range(count)]
     for i, component_id in enumerate(component_ids):
         for source in incoming[component_id]:
             source_region = regions[index[source]]
             target_region = regions[i]
+            penalty = 0.0
             if source_region and target_region and source_region != target_region:
-                cross_region_incoming[i] += 1
+                if _is_us_east_eu_west(source_region, target_region):
+                    penalty = 70.0
+                else:
+                    penalty = float(WAN_LATENCY_PENALTY_MS)
+            incoming_network_penalties[i].append(penalty)
 
     incoming_rps = [0.0] * count
     queue_depth = [0.0] * count
@@ -1063,6 +1091,9 @@ def simulate(request: SimulationRequest) -> SimulationResult:
     total_dropped_requests = 0.0
     max_load = [0.0] * count
     max_latency = [0.0] * count
+    max_compute_latency = [0.0] * count
+    max_queue_latency = [0.0] * count
+    max_network_latency = [0.0] * count
     max_utilization = [0.0] * count
     max_queue_depth = [0.0] * count
     series_load: list[list[float]] = [[] for _ in range(count)]
@@ -1126,14 +1157,18 @@ def simulate(request: SimulationRequest) -> SimulationResult:
             if failed:
                 forwarded = 0.0
 
-            rho = min(utilization, 0.99)
-            latency = base_latencies[i] * (1 + rho / (1 - rho + KINGMAN_EPSILON))
-            if utilization > CONTENTION_UTILIZATION_THRESHOLD:
-                latency = max(latency, base_latencies[i] * CONTENTION_MIN_MULTIPLIER)
-            latency = min(
-                latency + WAN_LATENCY_PENALTY_MS * cross_region_incoming[i],
-                QUEUE_INSTABILITY_CAP_MS,
-            )
+            compute_ms = float(base_latencies[i])
+            queue_ms = 0.0
+            if is_queue[i]:
+                wc = worker_capacities[i] if worker_capacities[i] > 0 else 0.001
+                queue_ms += (queue_depth[i] / wc) * 1000.0
+            for src in incoming[component_id]:
+                si = index[src]
+                if is_queue[si]:
+                    swc = worker_capacities[si] if worker_capacities[si] > 0 else 0.001
+                    queue_ms += (queue_depth[si] / swc) * 1000.0
+            network_ms = max(incoming_network_penalties[i], default=0.0)
+            latency = min(compute_ms + queue_ms + network_ms, QUEUE_INSTABILITY_CAP_MS)
 
             series_load[i].append(_round2(load))
             series_latency[i].append(_round2(latency))
@@ -1141,14 +1176,23 @@ def simulate(request: SimulationRequest) -> SimulationResult:
             series_utilization[i].append(_round2(utilization))
             series_failed[i].append(failed)
             max_load[i] = max(max_load[i], load)
-            max_latency[i] = max(max_latency[i], latency)
+            if latency >= max_latency[i]:
+                max_latency[i] = latency
+                max_compute_latency[i] = compute_ms
+                max_queue_latency[i] = queue_ms
+                max_network_latency[i] = network_ms
             max_utilization[i] = max(max_utilization[i], utilization)
             max_queue_depth[i] = max(max_queue_depth[i], queue_depth[i])
 
             targets = outgoing[component_id]
             if targets and forwarded:
-                per_target = forwarded / len(targets)
-                for target in targets:
+                weights = [max(0.0, capacities[index[t]]) for t in targets]
+                total_weight = sum(weights)
+                for t_i, target in enumerate(targets):
+                    if total_weight > 0:
+                        share_target = forwarded * (weights[t_i] / total_weight)
+                    else:
+                        share_target = forwarded / len(targets)
                     if target in failed_prev:
                         if len(tick_events) < MAX_TICK_EVENTS:
                             tick_events.append((
@@ -1160,7 +1204,7 @@ def simulate(request: SimulationRequest) -> SimulationResult:
                                 "target circuit breaker open; request rejected.",
                             ))
                         continue
-                    incoming_rps[index[target]] += per_target
+                    incoming_rps[index[target]] += share_target
         failed_prev = failed_now
 
     node_loads: list[NodeLoad] = []
@@ -1192,6 +1236,9 @@ def simulate(request: SimulationRequest) -> SimulationResult:
                 bottleneck=bottleneck,
                 replicas=replicas[i],
                 latency_ms=_round2(max_latency[i]),
+                compute_latency_ms=_round2(max_compute_latency[i]),
+                queue_latency_ms=_round2(max_queue_latency[i]),
+                network_latency_ms=_round2(max_network_latency[i]),
                 hourly_cost_usd=_round2(hourly_costs[i]),
             )
         )
