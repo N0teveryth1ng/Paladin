@@ -101,10 +101,18 @@ export interface AssistantResponse {
   redesign_prompt?: string | null;
 }
 
+export interface ChaosEvent {
+  type: 'kill_node' | 'network_latency' | 'region_outage';
+  node_id?: string | null;
+  region?: string | null;
+  latency_ms?: number;
+}
+
 export interface SimulationRequest {
   current_architecture: ArchitectureDraft;
   peak_rps: number;
   duration_s: number;
+  chaos_events?: ChaosEvent[];
 }
 
 export interface SimulationEvent {
@@ -193,6 +201,7 @@ export interface SimulationResult {
   bottlenecks: Bottleneck[];
   validation?: ValidationSummary;
   time_series?: SimulationTimeSeries;
+  chaos_killed_node_ids?: string[];
 }
 
 export interface CostRequest {

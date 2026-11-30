@@ -50,12 +50,22 @@ class ChatResponse(BaseModel):
     reply: str = Field(min_length=1, max_length=4000)
 
 
+class ChaosEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["kill_node", "network_latency", "region_outage"]
+    node_id: str | None = None
+    region: str | None = None
+    latency_ms: float = Field(default=0, ge=0, le=60_000)
+
+
 class SimulationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     current_architecture: ArchitectureDraft
     peak_rps: float = Field(default=1000, gt=0, le=10_000_000)
     duration_s: int = Field(default=60, ge=1, le=86400)
+    chaos_events: list[ChaosEvent] = Field(default_factory=list)
 
 
 class SimulationEvent(BaseModel):
@@ -169,6 +179,7 @@ class SimulationResult(BaseModel):
     time_series: SimulationTimeSeries = Field(
         default_factory=lambda: SimulationTimeSeries(tick_seconds=1, ticks=0, nodes=[])
     )
+    chaos_killed_node_ids: list[str] = Field(default_factory=list)
 
 
 class CostRequest(BaseModel):

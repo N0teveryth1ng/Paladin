@@ -44,6 +44,8 @@ export interface ComponentNodeData extends Record<string, unknown> {
   connectedToSelection?: boolean;
   bottleneck?: boolean;
   failed?: boolean;
+  killed?: boolean;
+  cascading?: boolean;
 }
 
 export type ComponentFlowNode = Node<ComponentNodeData, 'component'>;
@@ -87,7 +89,9 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
   const accent = accentFor(component.type, theme);
   const severity = worstSeverity(issues);
   const Icon = TYPE_ICONS[component.type];
-  const alerted = data.bottleneck === true || data.failed === true;
+  const killed = data.killed === true;
+  const cascading = data.cascading === true || (data.failed === true && !killed);
+  const alerted = data.bottleneck === true || cascading;
 
   return (
     <div
@@ -96,7 +100,7 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
         'bg-zinc-900 border border-zinc-800 rounded-lg text-white text-sm p-4 min-w-[150px]',
         component.assumed && 'assumed border-dashed',
         data.connectedToSelection && 'connected-to-selection ring-2 ring-indigo-400/70',
-        data.failed === true && 'telemetry-failed',
+        cascading && 'telemetry-failed',
       )}
       data-testid="component-node"
       data-component-id={component.id}
@@ -104,23 +108,32 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
       data-severity={severity ?? ''}
       data-bottleneck={data.bottleneck ? '1' : undefined}
       data-failed={data.failed === true ? '1' : undefined}
+      data-killed={killed ? '1' : undefined}
+      data-cascading={cascading ? '1' : undefined}
       role="group"
       aria-label={`${component.name}, ${typeLabel(component.type)}, ${
         component.technology ?? 'no technology'
-      }${data.bottleneck ? ', bottleneck' : ''}${data.failed === true ? ', failed' : ''}`}
+      }${killed ? ', killed by chaos' : ''}${data.bottleneck ? ', bottleneck' : ''}${cascading ? ', cascading failure' : ''}`}
       style={{
         width: node.width,
         height: node.height,
         minWidth: node.width,
         minHeight: node.height,
         '--component-accent': accent,
-        ...(alerted ? {
+        ...(killed ? {
+          borderColor: '#27272a',
+          background: 'rgba(0,0,0,0.92)',
+          boxShadow: '0 0 0 1px rgba(63,63,70,0.9), inset 0 0 0 1px rgba(0,0,0,0.8)',
+          filter: 'grayscale(1) brightness(0.45)',
+        } : alerted ? {
           borderColor: '#ef4444',
           background: 'rgba(127,29,29,0.55)',
           boxShadow: '0 0 0 2px rgba(239,68,68,0.75), 0 0 28px rgba(239,68,68,0.35)',
+          animation: cascading ? 'paladin-chaos-wave 1.2s ease-in-out infinite' : undefined,
         } : {}),
-      } as CSSProperties}
+      } as unknown as CSSProperties}
     >
+      {cascading ? <style>{`@keyframes paladin-chaos-wave{0%,100%{box-shadow:0 0 0 2px rgba(239,68,68,.75),0 0 18px rgba(239,68,68,.25)}50%{box-shadow:0 0 0 3px rgba(239,68,68,.95),0 0 32px rgba(239,68,68,.55)}}`}</style> : null}
       <Handle
         type="target"
         position={Position.Left}

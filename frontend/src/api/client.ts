@@ -120,11 +120,13 @@ export async function runSimulation(
   currentArchitecture: ArchitectureDraft,
   peakRps: number,
   durationS: number,
+  chaosEvents: SimulationRequest['chaos_events'] = [],
 ): Promise<SimulationResult> {
   const body: SimulationRequest = {
     current_architecture: currentArchitecture,
     peak_rps: peakRps,
     duration_s: durationS,
+    ...(chaosEvents.length > 0 ? { chaos_events: chaosEvents } : {}),
   };
   const response = await fetch(`${LOCAL_BACKEND_ORIGIN}/api/simulate`, {
     method: 'POST',

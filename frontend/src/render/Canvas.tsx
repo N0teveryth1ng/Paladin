@@ -58,6 +58,7 @@ export interface CanvasProps {
   positions?: Record<string, { x: number; y: number }>;
   selection?: Selection;
   bottleneckIds?: string[];
+  killedNodeIds?: string[];
   telemetry?: { tick: number; playing: boolean; failedNodeIds: string[] };
   onSelect: (kind: SelectionKind, id: string) => void;
   onClearSelection: () => void;
@@ -94,6 +95,7 @@ function CanvasInner({
   positions = EMPTY_POSITIONS,
   selection = null,
   bottleneckIds = EMPTY_BOTTLENECK_IDS,
+  killedNodeIds = EMPTY_BOTTLENECK_IDS,
   telemetry = EMPTY_TELEMETRY,
   onSelect,
   onClearSelection,
@@ -164,6 +166,7 @@ function CanvasInner({
     : undefined;
   const selectedEndpointIds = new Set(selectedEdge ? [selectedEdge.from, selectedEdge.to] : []);
   const bottleneckSet = useMemo(() => new Set(bottleneckIds), [bottleneckIds]);
+  const killedSet = useMemo(() => new Set(killedNodeIds), [killedNodeIds]);
   const failedSet = useMemo(() => new Set(telemetry.failedNodeIds), [telemetry.failedNodeIds]);
   // Stable across selection/playback/telemetry updates; changes only when ELK
   // produces new geometry, so ViewController refits after layout updates.
@@ -186,6 +189,8 @@ function CanvasInner({
               connectedToSelection: selectedEndpointIds.has(layoutNode.id),
               bottleneck: bottleneckSet.has(layoutNode.id),
               failed: failedSet.has(layoutNode.id),
+              killed: killedSet.has(layoutNode.id),
+              cascading: failedSet.has(layoutNode.id) && !killedSet.has(layoutNode.id),
             }
           : { node: layoutNode, theme },
       width: layoutNode.width,
@@ -196,7 +201,7 @@ function CanvasInner({
       parentId: layoutNode.parentId ?? undefined,
       zIndex: layoutNode.kind === 'group' ? 0 : 1,
     })),
-    [result, issues, theme, locked, positions, selection, bottleneckSet, failedSet],
+    [result, issues, theme, locked, positions, selection, bottleneckSet, killedSet, failedSet],
   );
 
   const initialEdges = useMemo<ArchitectureFlowEdge[]>(

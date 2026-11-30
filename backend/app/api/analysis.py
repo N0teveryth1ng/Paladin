@@ -1107,6 +1107,86 @@ def simulate(request: SimulationRequest) -> SimulationResult:
                     penalty = float(WAN_LATENCY_PENALTY_MS)
             incoming_network_penalties[i].append(penalty)
 
+    # Chaos Engineering: apply failure injections before simulation.
+    chaos_events = list(getattr(request, "chaos_events", []) or [])
+    killed_by_chaos: set[str] = set()
+    chaos_latency_by_node: dict[str, float] = {}
+    group_by_id = {g.id: g for g in groups}
+    group_members: dict[str, list[str]] = {g.id: list(g.members or []) for g in groups}
+    # Also support region name/id targeting for region_outage.
+    region_to_components: dict[str, list[str]] = {}
+    for i, component_id in enumerate(component_ids):
+        r = _region_key(regions[i])
+        if r:
+            region_to_components.setdefault(r, []).append(component_id)
+        # group-based regions
+        for g in groups:
+            if component_id in (g.members or []):
+                gk = _region_key(g.id) or _region_key(g.name)
+                if gk:
+                    region_to_components.setdefault(gk, []).append(component_id)
+
+    for ev in chaos_events:
+        ev_type = str(getattr(ev, "type", "") or "")
+        node_id = getattr(ev, "node_id", None)
+        region = getattr(ev, "region", None)
+        latency_ms = float(getattr(ev, "latency_ms", 0) or 0)
+        target = str(node_id or region or "")
+        if ev_type == "kill_node" and target:
+            if target in known:
+                killed_by_chaos.add(target)
+            elif target in group_by_id:
+                for m in group_members.get(target, []):
+                    if m in known:
+                        killed_by_chaos.add(m)
+        elif ev_type == "network_latency" and target and latency_ms > 0:
+            # If target is an edge id, apply to that edge's target node incoming penalty for that source.
+            edge_target = None
+            edge_source = None
+            for (s, t), eid in edge_id.items():
+                if eid == target:
+                    edge_source, edge_target = s, t
+                    break
+            if edge_target is not None and edge_source is not None:
+                ti = index[edge_target]
+                for si_idx, src in enumerate(incoming[edge_target]):
+                    if src == edge_source:
+                        incoming_network_penalties[ti][si_idx] += latency_ms
+            elif target in known:
+                chaos_latency_by_node[target] = chaos_latency_by_node.get(target, 0.0) + latency_ms
+            elif target in group_by_id:
+                for m in group_members.get(target, []):
+                    if m in known:
+                        chaos_latency_by_node[m] = chaos_latency_by_node.get(m, 0.0) + latency_ms
+        elif ev_type == "region_outage" and target:
+            # Kill all nodes in targeted region/group/bounding box.
+            if target in group_by_id:
+                for m in group_members.get(target, []):
+                    if m in known:
+                        killed_by_chaos.add(m)
+            rk = _region_key(target)
+            if rk and rk in region_to_components:
+                for cid in region_to_components[rk]:
+                    killed_by_chaos.add(cid)
+            # also match group by name
+            for g in groups:
+                if _region_key(g.name) == _region_key(target) or g.id == target:
+                    for m in (g.members or []):
+                        if m in known:
+                            killed_by_chaos.add(m)
+
+    for cid in killed_by_chaos:
+        if cid in index:
+            capacities[index[cid]] = 0.0
+    for cid, extra_ms in chaos_latency_by_node.items():
+        if cid not in index:
+            continue
+        ti = index[cid]
+        for j in range(len(incoming_network_penalties[ti])):
+            incoming_network_penalties[ti][j] += extra_ms
+        if not incoming_network_penalties[ti]:
+            incoming_network_penalties[ti] = [extra_ms]
+
     incoming_rps = [0.0] * count
     queue_depth = [0.0] * count
     dropped_requests = [0.0] * count
@@ -1138,8 +1218,13 @@ def simulate(request: SimulationRequest) -> SimulationResult:
             i = index[component_id]
             load = incoming_rps[i]
             capacity = capacities[i]
-            utilization = min(load / capacity, 100.0)
-            failed = utilization > 1.0
+            killed = component_id in killed_by_chaos
+            if capacity <= 0:
+                utilization = 100.0 if (load > 0 or killed) else 0.0
+                failed = load > 0 or killed
+            else:
+                utilization = min(load / capacity, 100.0)
+                failed = utilization > 1.0
             if failed:
                 failed_now.add(component_id)
                 any_failed_by_capacity = True
@@ -1241,6 +1326,16 @@ def simulate(request: SimulationRequest) -> SimulationResult:
             ),
         )
     ]
+    for ev in chaos_events:
+        ev_type = str(getattr(ev, "type", "") or "")
+        target = str(getattr(ev, "node_id", None) or getattr(ev, "region", None) or "")
+        if ev_type == "kill_node" and target:
+            events.append(SimulationEvent(t_s=0.0, severity="error", component_id=target if target in known else None, message=f"Chaos injected: kill_node on {target}."))
+        elif ev_type == "network_latency" and target:
+            lms = float(getattr(ev, "latency_ms", 0) or 0)
+            events.append(SimulationEvent(t_s=0.0, severity="warning", component_id=target if target in known else None, message=f"Chaos injected: +{lms:.0f}ms network latency on {target}."))
+        elif ev_type == "region_outage" and target:
+            events.append(SimulationEvent(t_s=0.0, severity="error", message=f"Chaos injected: region_outage on {target}."))
     for i, component_id in enumerate(component_ids):
         load = max_load[i]
         capacity = capacities[i]
@@ -1364,6 +1459,7 @@ def simulate(request: SimulationRequest) -> SimulationResult:
         bottlenecks=bottlenecks,
         validation=validation,
         time_series=time_series,
+        chaos_killed_node_ids=sorted(killed_by_chaos),
     )
 
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
-import { Activity, CircleDollarSign, History, MessagesSquare, Pause, Pencil, Play, Plus, RefreshCw, ShieldCheck, Sparkles, Star, Terminal, Trash2, Workflow, X, Zap } from 'lucide-react';
+import { Activity, CircleDollarSign, History, MessagesSquare, Pause, Pencil, Play, Plus, RefreshCw, ShieldCheck, Skull, Sparkles, Star, Terminal, Trash2, Workflow, X, Zap } from 'lucide-react';
 
 import { Button } from '../components/ui/button';
 import { Input, Textarea } from '../components/ui/input';
@@ -14,7 +14,7 @@ import {
   sendAssistant,
 } from './api/client';
 import type { CanvasGraphSnapshot, ChatTurn, PatchOperation } from './api/types';
-import type { CostItem, CostResult, GetRunResponse, RunErrorCode, RunResult, SecurityFinding, SecurityResult, SimulationResult, ValidationCheck } from './api/types';
+import type { ChaosEvent, CostItem, CostResult, GetRunResponse, RunErrorCode, RunResult, SecurityFinding, SecurityResult, SimulationResult, ValidationCheck } from './api/types';
 import {
   ELAPSED_TICK_MS,
   LAYOUT_FAILURE_MESSAGE,
@@ -57,7 +57,7 @@ interface ChatMessage {
 }
 
 type RunIntent = 'create' | 'update';
-type DashboardTab = 'canvas' | 'simulation' | 'cost' | 'security';
+type DashboardTab = 'canvas' | 'simulation' | 'cost' | 'security' | 'chaos';
 type TelemetryMetric = 'queue_depth' | 'latency_ms';
 type MetricTone = 'neutral' | 'good' | 'warn' | 'bad';
 
@@ -66,6 +66,7 @@ const DASHBOARD_TABS: Array<{ id: DashboardTab; label: string; icon: typeof Work
   { id: 'simulation', label: 'Simulation', icon: Activity },
   { id: 'cost', label: 'Cost', icon: CircleDollarSign },
   { id: 'security', label: 'Security', icon: ShieldCheck },
+  { id: 'chaos', label: 'Chaos', icon: Skull },
 ];
 
 const METRIC_TONES: Record<MetricTone, string> = {
@@ -662,6 +663,8 @@ export default function App() {
   const [simulationBusy, setSimulationBusy] = useState(false);
   const [peakRps, setPeakRps] = useState(1000);
   const [durationS, setDurationS] = useState(60);
+  const [chaosKills, setChaosKills] = useState<Record<string, boolean>>({});
+  const [chaosLatencyMs, setChaosLatencyMs] = useState<Record<string, number>>({});
 
   const pendingRef = useRef<PendingRun | null>(null);
   const splitDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -1599,7 +1602,7 @@ export default function App() {
         setSelection(null);
 
         setPlanStep('validating');
-        const nextSimulation = await runSimulationApi(nextDraft, peakRps, durationS);
+        const nextSimulation = await runSimulationApi(nextDraft, peakRps, durationS, chaosEvents);
         setSimulation(nextSimulation);
         setPlaybackTick(0);
         setIsPlaying(false);
@@ -1654,11 +1657,23 @@ export default function App() {
     positions, selection, peakRps, durationS, commitStructure, updateChatMessage,
   ]);
 
+  const chaosEvents = useMemo<ChaosEvent[]>(() => {
+    const events: ChaosEvent[] = [];
+    for (const [nodeId, killed] of Object.entries(chaosKills)) {
+      if (killed) events.push({ type: 'kill_node', node_id: nodeId });
+    }
+    for (const [nodeId, ms] of Object.entries(chaosLatencyMs)) {
+      const v = Number(ms);
+      if (Number.isFinite(v) && v > 0) events.push({ type: 'network_latency', node_id: nodeId, latency_ms: v });
+    }
+    return events;
+  }, [chaosKills, chaosLatencyMs]);
+
   const handleRunSimulation = useCallback(async (): Promise<void> => {
     setSimulationBusy(true);
     setAnalysisError(null);
     try {
-      const result = await runSimulationApi(entry.draft, peakRps, durationS);
+      const result = await runSimulationApi(entry.draft, peakRps, durationS, chaosEvents);
       setSimulation(result);
       setPlaybackTick(0);
       setIsPlaying(false);
@@ -1669,7 +1684,7 @@ export default function App() {
     } finally {
       setSimulationBusy(false);
     }
-  }, [entry.draft, peakRps, durationS]);
+  }, [entry.draft, peakRps, durationS, chaosEvents]);
 
   const handleRunCost = useCallback(async (): Promise<void> => {
     setSimulationBusy(true);
@@ -2064,6 +2079,7 @@ export default function App() {
                 positions={positions}
                 selection={selection}
                 bottleneckIds={simulation?.bottlenecks.map((b) => b.component_id) ?? []}
+                killedNodeIds={simulation?.chaos_killed_node_ids ?? []}
                 telemetry={{ tick: activeTick, playing: isPlaying, failedNodeIds }}
                 onSelect={(kind, id) => setSelection({ kind, id })}
                 onClearSelection={() => setSelection(null)}
@@ -2355,6 +2371,87 @@ export default function App() {
                   </ol>
                 </div>
               </div>
+            </div>
+          </section>
+          ) : dashboardTab === 'chaos' ? (
+          <section data-testid="dashboard-panel-chaos" aria-label="Chaos engineering" className="chat-scrollbar min-h-0 flex-1 overflow-auto p-5">
+            <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="m-0 text-[15px] font-semibold tracking-tight text-zinc-100">Chaos engineering</h2>
+                  <p className="mt-1 m-0 font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-600">Inject failures and observe cascading degradation</p>
+                </div>
+                <Button type="button" size="xs" variant="secondary" data-testid="run-chaos-simulation" onClick={() => void handleRunSimulation()} disabled={simulationBusy || locked} className="border-white/10 bg-white/[0.04] font-medium text-zinc-200 hover:bg-white/[0.08]">
+                  <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                  Run simulation
+                </Button>
+              </div>
+
+              <PanelCard label="Failure injections" meta={`${entry.draft.components.length} NODES`} bodyClassName="p-0">
+                <div className="chat-scrollbar overflow-x-auto">
+                  <table className="w-full min-w-[720px] border-collapse text-left">
+                    <thead className="bg-white/[0.015]">
+                      <tr>
+                        {['Component', 'Type', 'Kill', 'Latency (ms)'].map((column) => (
+                          <th key={column} className="border-b border-white/[0.06] px-4 py-2 text-[10px] font-medium uppercase tracking-[0.12em] text-zinc-500">{column}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.045]">
+                      {entry.draft.components.map((component) => {
+                        const killed = chaosKills[component.id] === true;
+                        const latency = chaosLatencyMs[component.id] ?? 0;
+                        return (
+                          <tr key={component.id} data-testid={`chaos-node-${component.id}`} className={cn('transition-colors hover:bg-white/[0.02]', killed && 'bg-red-500/[0.04]')}>
+                            <td className="px-4 py-2.5">
+                              <span className="block text-[11px] text-zinc-200">{component.name}</span>
+                              <span className="mt-0.5 block font-mono text-[10px] text-zinc-600">{component.id}</span>
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-[10px] uppercase tracking-[0.08em] text-zinc-500">{component.type}</td>
+                            <td className="px-4 py-2.5">
+                              <button
+                                type="button"
+                                data-testid={`chaos-kill-${component.id}`}
+                                aria-pressed={killed}
+                                onClick={() => setChaosKills((prev) => ({ ...prev, [component.id]: !prev[component.id] }))}
+                                className={cn(
+                                  'rounded-md border px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.12em] transition-colors',
+                                  killed ? 'border-red-500/40 bg-red-500/20 text-red-200' : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:bg-white/[0.08]',
+                                )}
+                              >
+                                {killed ? 'Killed' : 'Kill'}
+                              </button>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <Input
+                                data-testid={`chaos-latency-${component.id}`}
+                                type="number"
+                                min={0}
+                                max={60000}
+                                value={latency}
+                                onChange={(event) => {
+                                  const value = Number(event.target.value);
+                                  setChaosLatencyMs((prev) => ({ ...prev, [component.id]: Number.isFinite(value) ? Math.max(0, value) : 0 }));
+                                }}
+                                className="h-8 w-28 border-white/10 bg-zinc-950/40 font-mono tabular-nums text-[12px]"
+                                aria-label={`Latency injection for ${component.name}`}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </PanelCard>
+
+              {simulation?.chaos_killed_node_ids && simulation.chaos_killed_node_ids.length > 0 ? (
+                <PanelCard label="Chaos impact" meta={`${simulation.chaos_killed_node_ids.length} KILLED`} bodyClassName="p-3">
+                  <p className="m-0 text-[11px] leading-relaxed text-zinc-400">
+                    Killed nodes: <span className="font-mono text-red-300">{simulation.chaos_killed_node_ids.join(', ')}</span>. Observe cascading failures in Simulation and on the Canvas playback.
+                  </p>
+                </PanelCard>
+              ) : null}
             </div>
           </section>
           ) : dashboardTab === 'cost' ? (
