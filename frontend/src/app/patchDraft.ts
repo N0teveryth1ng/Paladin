@@ -22,13 +22,24 @@ function asStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.map(String).filter(Boolean) : [];
 }
 
+function asStringAttributes(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof k !== 'string' || !k) continue;
+    if (v === null || v === undefined) continue;
+    out[k] = typeof v === 'string' ? v : String(v);
+  }
+  return out;
+}
+
 function normalizeComponent(rawIn: Record<string, unknown>, id: string, fallbackReq: string, prev?: Component): Component {
   const reqRefs = asStringArray(rawIn.requirement_refs);
   const type = String(rawIn.type ?? prev?.type ?? 'service');
   const resolvedType = (COMPONENT_TYPES.has(type) ? type : (prev?.type ?? 'service')) as Component['type'];
   const rawAttributes = (rawIn.attributes && typeof rawIn.attributes === 'object' && !Array.isArray(rawIn.attributes))
-    ? rawIn.attributes as Component['attributes']
-    : (prev?.attributes ?? {});
+    ? asStringAttributes(rawIn.attributes)
+    : asStringAttributes(prev?.attributes ?? {});
   return {
     id,
     name: String(rawIn.name ?? prev?.name ?? 'New component').trim() || prev?.name || 'New component',

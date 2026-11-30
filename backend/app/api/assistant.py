@@ -47,23 +47,23 @@ Intent rules:
 Patch operations (only for kind="small_edit"):
 - {"op":"set_title","name":"..."}
 - {"op":"set_summary","summary":"..."}
-- {"op":"add_component","component":{"id":"c_<unique>","name":"...","type":"service","subtype":null,"technology":null,"description":"...","attributes":{"capacity_rps":"1000","hourly_cost_usd":"0.10","latency_ms":"25","replicas":"1"},"responsibilities":[],"ports":{"inputs":[],"outputs":[]},"scaling":"single","assumed":false,"group_id":null}}
-- {"op":"update_component","id":"<existing id>","patch":{"name?":"...","type?":"...","technology?":"...","description?":"...","attributes?":{"capacity_rps?":"...","hourly_cost_usd?":"...","latency_ms?":"...","replicas?":"..."},"responsibilities?":[],"ports?":{},"scaling?":"...","assumed?":false,"group_id?":null}}
+- {"op":"add_component","component":{"id":"cmp_<unique>","type":"service","name":"...","technology":null,"description":"...","attributes":{"capacity_rps":"1000","hourly_cost_usd":"0.10","latency_ms":"25","replicas":"1"},"requirement_refs":["req_<existing>"],"assumed":false,"rationale":null}}
+- {"op":"update_component","id":"<existing id>","patch":{"name?":"...","type?":"...","technology?":"...","description?":"...","attributes?":{"capacity_rps?":"...","hourly_cost_usd?":"...","latency_ms?":"...","replicas?":"..."},"requirement_refs?":["req_<existing>"],"assumed?":false,"rationale?":null}}
 - {"op":"update_node","id":"<existing id>","data":{"durable":"true"}}
 - {"op":"remove_component","id":"<existing id>"}
-- {"op":"add_connection","connection":{"id":"x_<unique>","from_id":"...","to_id":"...","label":"...","type":"sync","protocol":null,"detail":null,"assumed":false}}
-- {"op":"update_connection","id":"<existing id>","patch":{"label?":"...","type?":"sync|async","protocol?":"...","detail?":"...","from_id?":"...","to_id?":"...","assumed?":false}}
+- {"op":"add_connection","connection":{"id":"cnx_<unique>","from":"cmp_<id>","to":"cmp_<id>","label":"...","type":"sync","technology":null,"requirement_refs":["req_<existing>"],"assumed":false,"rationale":null}}
+- {"op":"update_connection","id":"<existing id>","patch":{"label?":"...","type?":"sync|async","technology?":"...","from?":"cmp_<id>","to?":"cmp_<id>","requirement_refs?":["req_<existing>"],"assumed?":false,"rationale?":null}}
 - {"op":"remove_connection","id":"<existing id>"}
-- {"op":"add_group","group":{"id":"g_<unique>","name":"...","description":null,"components":["c1"],"assumed":false}}
-- {"op":"update_group","id":"<existing id>","patch":{"name?":"...","description?":"...","components?":["..."],"assumed?":false}}
+- {"op":"add_group","group":{"id":"grp_<unique>","name":"...","description":"...","members":["cmp_<id>"],"parent_id":null,"requirement_refs":["req_<existing>"],"assumed":false,"rationale":null}}
+- {"op":"update_group","id":"<existing id>","patch":{"name?":"...","description?":"...","members?":["cmp_<id>"],"parent_id?":null,"requirement_refs?":["req_<existing>"],"assumed?":false,"rationale?":null}}
 - {"op":"remove_group","id":"<existing id>"}
 
 Rules:
 - If the canvas is empty (no current architecture/components), you MUST return kind: "major_redesign" with a clear redesign_prompt. Do NOT use small_edit or review on an empty canvas. The full generation pipeline will build the nodes (components) and edges (connections).
 - You must ALWAYS produce a real diagram payload for design/build requests, even if the user asks for a faulty architecture. In this API that means: for small_edit/review produce concrete operations that add/update the required components (nodes) and connections (edges); for major_redesign produce a redesign_prompt that will generate the full components/connections. Never reply with text claiming you changed/designed the diagram when the JSON payload has no operations.
-- NEVER hallucinate IDs. Every from_id/to_id/id used to update, remove or connect must be an ID that appears in the supplied current architecture JSON, or an ID you create in the same operations array. Do not invent IDs such as "api_1", "queue_1", "c1" unless you also add that exact component in the same patch.
+- NEVER hallucinate IDs. Every from/to/id used to update, remove or connect must be an ID that appears in the supplied current architecture JSON, or an ID you create in the same operations array. Do not invent IDs unless you also add that exact component in the same patch.
 - For connections, both endpoints must be real component IDs from the graph or newly added components in the same patch. A missing or misspelled endpoint is a validation failure.
-- Use existing IDs when updating/removing. For new IDs, use short unique ids prefixed c_/x_/g_.
+- Use existing IDs when updating/removing. For new IDs, use schema-valid prefixes: components `cmp_`, connections `cnx_`, groups `grp_` (lowercase alphanumerics/underscores).
 - Include an "attributes" string map when adding a component, and under "patch" when updating one. Use lowercase snake_case keys such as capacity_rps, hourly_cost_usd, latency_ms and replicas; all numeric values must be strings. On updates, preserve every existing attribute you are not explicitly changing, and keep at most 12 entries.
 - For update_node, "data" is a flat property map: values may be booleans or strings, but string "true" is preferred because component attributes are a string map. The key has_transactions maps to transaction: "true" for validation.
 - If the simulation log shows Data Risks (like missing durable flags or missing transactions), generate a patch operation of type update_node to set durable: true on the queue or has_transactions: true on the API.

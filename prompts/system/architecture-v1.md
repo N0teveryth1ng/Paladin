@@ -80,3 +80,5 @@ In this schema, `components` are the nodes and `connections` are the edges; both
 Satisfy the schema exactly: no extra fields, no omitted required fields, no
 comments. Ids are unique within their collection. Every id referenced by a
 connection or group must exist.
+
+All `attributes` values must be strings (never numbers/booleans). For simulation and cost fidelity, include string values for `capacity_rps`, `latency_ms`, `replicas`, and `hourly_cost_usd` on relevant components; include `region` when deployment region matters.

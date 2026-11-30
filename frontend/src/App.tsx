@@ -1761,11 +1761,79 @@ export default function App() {
     return events;
   }, [chaosKills, chaosLatencyMs]);
 
+  const normalizeDraftForAnalysis = useCallback((draft: ArchitectureDraft): ArchitectureDraft => {
+    const copy = JSON.parse(JSON.stringify(draft)) as ArchitectureDraft;
+    const prefixFixes: Array<[keyof ArchitectureDraft, string, string[]]> = [
+      ['components', 'cmp_', ['c_', 'comp_', 'component_']],
+      ['connections', 'cnx_', ['x_', 'conn_', 'connection_', 'edge_']],
+      ['groups', 'grp_', ['g_', 'group_']],
+      ['requirements', 'req_', ['r_', 'requirement_']],
+      ['assumptions', 'asm_', ['a_', 'assumption_']],
+      ['flags', 'flg_', ['f_', 'flag_']],
+    ];
+    const remap = new Map<string, string>();
+    for (const [key, canonical, bad] of prefixFixes) {
+      for (const item of (copy[key] as Array<any> | undefined) ?? []) {
+        if (!item || typeof item.id !== 'string') continue;
+        if (item.id.startsWith(canonical)) continue;
+        const hit = bad.find((p) => item.id.startsWith(p));
+        if (hit) { const next = canonical + item.id.slice(hit.length); remap.set(item.id, next); item.id = next; }
+      }
+    }
+    const mapId = (v: any) => typeof v === 'string' ? (remap.get(v) ?? v) : v;
+    const mapIds = (v: any) => Array.isArray(v) ? v.map(mapId) : v;
+    for (const c of copy.components ?? []) { c.requirement_refs = mapIds(c.requirement_refs) as any; if (c.attributes) for (const [k,v] of Object.entries(c.attributes)) (c.attributes as any)[k] = typeof v === 'string' ? v : String(v); }
+    for (const x of copy.connections ?? []) { (x as any).from = mapId((x as any).from); (x as any).to = mapId((x as any).to); x.requirement_refs = mapIds(x.requirement_refs) as any; }
+    for (const g of copy.groups ?? []) { (g as any).members = mapIds((g as any).members); if (typeof (g as any).parent_id === 'string') (g as any).parent_id = mapId((g as any).parent_id); (g as any).requirement_refs = mapIds((g as any).requirement_refs); }
+    for (const a of (copy as any).assumptions ?? []) { a.element_refs = mapIds(a.element_refs); }
+    for (const f of (copy as any).flags ?? []) { f.requirement_refs = mapIds(f.requirement_refs); if (typeof f.resolved_by === 'string') f.resolved_by = mapId(f.resolved_by); }
+    return copy;
+  }, []);
+
+  const validateDraftForAnalysis = useCallback((draft: ArchitectureDraft): string | null => {
+    const componentIds = new Set<string>();
+    const reqIds = new Set((draft.requirements ?? []).map((r) => r.id));
+    for (const c of draft.components ?? []) {
+      if (!c.id || !/^cmp_[a-z0-9_]{1,40}$/.test(c.id)) return `Invalid component id "${c.id ?? ''}" (${c.name ?? 'unnamed'}). Expected cmp_<lowercase_id>.`;
+      if (componentIds.has(c.id)) return `Duplicate component id "${c.id}" (${c.name ?? 'unnamed'}).`;
+      componentIds.add(c.id);
+      if (!c.name || !String(c.name).trim()) return `Component "${c.id}" is missing a name.`;
+      if (!c.type || !String(c.type).trim()) return `Component "${c.name || c.id}" is missing a type.`;
+      if (!c.description || !String(c.description).trim()) return `Component "${c.name || c.id}" is missing a description.`;
+      if (typeof c.assumed !== 'boolean') return `Component "${c.name || c.id}" is missing the required "assumed" boolean.`;
+      if (!Array.isArray(c.requirement_refs) || c.requirement_refs.length === 0) return `Component "${c.name || c.id}" is missing requirement_refs.`;
+      if (c.assumed === true && (!c.rationale || !String(c.rationale).trim())) return `Component "${c.name || c.id}" is assumed but missing a rationale.`;
+      if (c.requirement_refs.some((r) => !reqIds.has(r))) return `Component "${c.name || c.id}" references an unknown requirement.`;
+    }
+    const connIds = new Set<string>();
+    for (const x of draft.connections ?? []) {
+      if (!x.id || !/^cnx_[a-z0-9_]{1,40}$/.test(x.id)) return `Invalid connection id "${x.id ?? ''}". Expected cnx_<lowercase_id>.`;
+      if (connIds.has(x.id) || componentIds.has(x.id)) return `Duplicate connection id "${x.id}".`;
+      connIds.add(x.id);
+      if (!componentIds.has(x.from)) return `Connection "${x.label || x.id}" has invalid source "${x.from}".`;
+      if (!componentIds.has(x.to)) return `Connection "${x.label || x.id}" has invalid target "${x.to}".`;
+      if (!x.type || !['sync', 'async'].includes(String(x.type))) return `Connection "${x.label || x.id}" has invalid type "${String(x.type)}".`;
+      if (!x.label || !String(x.label).trim()) return `Connection "${x.id}" is missing a label.`;
+      if (typeof x.assumed !== 'boolean') return `Connection "${x.label || x.id}" is missing the required "assumed" boolean.`;
+      if (!Array.isArray(x.requirement_refs) || x.requirement_refs.length === 0) return `Connection "${x.label || x.id}" is missing requirement_refs.`;
+    }
+    if (!Array.isArray(draft.requirements) || draft.requirements.length === 0) return 'Architecture is missing requirements (schema requires at least 1 requirement).';
+    if (!Array.isArray(draft.components) || draft.components.length === 0) return 'Architecture has no components to simulate.';
+    return null;
+  }, []);
+
   const handleRunSimulation = useCallback(async (): Promise<void> => {
+    const draft = normalizeDraftForAnalysis(entry.draft);
+    const validationError = validateDraftForAnalysis(draft);
+    if (validationError) {
+      setAnalysisError(`Invalid simulation request: ${validationError}`);
+      setDashboardTab('simulation');
+      return;
+    }
     setSimulationBusy(true);
     setAnalysisError(null);
     try {
-      const result = await runSimulationApi(entry.draft, peakRps, durationS, chaosEvents);
+      const result = await runSimulationApi(draft, peakRps, durationS, chaosEvents);
       setSimulation(result);
       setPlaybackTick(0);
       setIsPlaying(false);
@@ -1776,13 +1844,20 @@ export default function App() {
     } finally {
       setSimulationBusy(false);
     }
-  }, [entry.draft, peakRps, durationS, chaosEvents]);
+  }, [entry.draft, peakRps, durationS, chaosEvents, normalizeDraftForAnalysis, validateDraftForAnalysis]);
 
   const handleRunCost = useCallback(async (): Promise<void> => {
+    const draft = normalizeDraftForAnalysis(entry.draft);
+    const validationError = validateDraftForAnalysis(draft);
+    if (validationError) {
+      setAnalysisError(`Invalid cost request: ${validationError}`);
+      setDashboardTab('cost');
+      return;
+    }
     setSimulationBusy(true);
     setAnalysisError(null);
     try {
-      const result = await analyzeCostApi(entry.draft, peakRps, durationS, 1);
+      const result = await analyzeCostApi(draft, peakRps, durationS, 1);
       setCostAnalysis(result);
       setDashboardTab('cost');
       setSelection(null);
@@ -1791,13 +1866,20 @@ export default function App() {
     } finally {
       setSimulationBusy(false);
     }
-  }, [entry.draft, peakRps, durationS]);
+  }, [entry.draft, peakRps, durationS, normalizeDraftForAnalysis, validateDraftForAnalysis]);
 
   const handleRunSecurity = useCallback(async (): Promise<void> => {
+    const draft = normalizeDraftForAnalysis(entry.draft);
+    const validationError = validateDraftForAnalysis(draft);
+    if (validationError) {
+      setAnalysisError(`Invalid security request: ${validationError}`);
+      setDashboardTab('security');
+      return;
+    }
     setSimulationBusy(true);
     setAnalysisError(null);
     try {
-      const result = await analyzeSecurityApi(entry.draft);
+      const result = await analyzeSecurityApi(draft);
       setSecurityAnalysis(result);
       setDashboardTab('security');
       setSelection(null);
@@ -1806,7 +1888,7 @@ export default function App() {
     } finally {
       setSimulationBusy(false);
     }
-  }, [entry.draft]);
+  }, [entry.draft, validateDraftForAnalysis]);
 
   function selectDashboardTab(tab: DashboardTab): void {
     setDashboardTab(tab);

@@ -46,6 +46,7 @@ from app.api.models import (
 from app.api.runs import Clock, RunInProgress, RunRegistry
 from app.eval import constants
 from app.llm.client import LLMTimeoutError, RateLimitedError, TruncatedError, TransportError
+from pydantic import ValidationError as PydanticValidationError
 from app.llm.system_prompt import SYSTEM_PROMPT_VERSION
 from app.validation.rules import load_rules
 
@@ -96,6 +97,129 @@ def _error_body(code: str, message: str) -> dict[str, Any]:
 
 def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status_code, content=_error_body(code, message))
+
+
+def _validation_detail(error: PydanticValidationError, *, limit: int = 6) -> str:
+    parts: list[str] = []
+    for item in error.errors()[:limit]:
+        loc = ".".join(str(x) for x in item.get("loc", []) if x != "__root__")
+        msg = str(item.get("msg", "invalid value"))
+        parts.append(f"{loc}: {msg}" if loc else msg)
+    detail = "; ".join(parts)
+    extra = len(error.errors()) - limit
+    if extra > 0:
+        detail += f"; (+{extra} more)"
+    return detail
+
+
+def _coerce_attribute_strings(value: Any) -> Any:
+    """Best-effort: coerce component attribute values to strings to tolerate LLM numeric outputs."""
+    if isinstance(value, dict):
+        # If this looks like an attribute map (dict[str, scalar]) inside a component, coerce scalars to str.
+        # We only coerce when the dict is under 'attributes' key; handled by walking.
+        return {k: _coerce_attribute_strings(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_coerce_attribute_strings(v) for v in value]
+    return value
+
+
+_ID_PREFIX_FIXES = {
+    "components": ("cmp_", ("c_", "comp_", "component_")),
+    "connections": ("cnx_", ("x_", "conn_", "connection_", "edge_")),
+    "groups": ("grp_", ("g_", "group_")),
+    "requirements": ("req_", ("r_", "requirement_")),
+    "assumptions": ("asm_", ("a_", "assumption_")),
+    "flags": ("flg_", ("f_", "flag_")),
+}
+
+
+def _normalize_id(raw: Any, canonical: str, bad_prefixes: tuple[str, ...]) -> str | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    s = raw.strip()
+    if s.startswith(canonical):
+        return s
+    for bad in bad_prefixes:
+        if s.startswith(bad):
+            return canonical + s[len(bad):]
+    # If it has no known prefix but looks like a plain id, don't guess except very obvious cases.
+    return s
+
+
+def _sanitize_analysis_body(body: Any) -> Any:
+    if not isinstance(body, dict):
+        return body
+    arch = body.get("current_architecture")
+    if not isinstance(arch, dict):
+        return body
+
+    # Build ID remap tables for common LLM prefix mistakes.
+    remap: dict[str, str] = {}
+    for key, (canonical, bad_prefixes) in _ID_PREFIX_FIXES.items():
+        items = arch.get(key)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            old = item.get("id")
+            new = _normalize_id(old, canonical, bad_prefixes)
+            if isinstance(old, str) and isinstance(new, str) and old != new:
+                remap[old] = new
+                item["id"] = new
+
+    def map_id(value: Any) -> Any:
+        return remap.get(value, value) if isinstance(value, str) else value
+
+    def map_id_list(value: Any) -> Any:
+        if not isinstance(value, list):
+            return value
+        return [remap.get(v, v) if isinstance(v, str) else v for v in value]
+
+    # Remap references across the draft.
+    for comp in arch.get("components") or []:
+        if not isinstance(comp, dict):
+            continue
+        attrs = comp.get("attributes")
+        if isinstance(attrs, dict):
+            comp["attributes"] = {
+                str(k): (v if isinstance(v, str) else str(v))
+                for k, v in attrs.items()
+                if k is not None and v is not None
+            }
+        if "requirement_refs" in comp:
+            comp["requirement_refs"] = map_id_list(comp.get("requirement_refs"))
+    for conn in arch.get("connections") or []:
+        if not isinstance(conn, dict):
+            continue
+        if "from" in conn:
+            conn["from"] = map_id(conn.get("from"))
+        if "to" in conn:
+            conn["to"] = map_id(conn.get("to"))
+        if "requirement_refs" in conn:
+            conn["requirement_refs"] = map_id_list(conn.get("requirement_refs"))
+    for grp in arch.get("groups") or []:
+        if not isinstance(grp, dict):
+            continue
+        if "members" in grp:
+            grp["members"] = map_id_list(grp.get("members"))
+        if "parent_id" in grp and isinstance(grp.get("parent_id"), str):
+            grp["parent_id"] = map_id(grp.get("parent_id"))
+        if "requirement_refs" in grp:
+            grp["requirement_refs"] = map_id_list(grp.get("requirement_refs"))
+    for asm in arch.get("assumptions") or []:
+        if not isinstance(asm, dict):
+            continue
+        if "element_refs" in asm:
+            asm["element_refs"] = map_id_list(asm.get("element_refs"))
+    for flg in arch.get("flags") or []:
+        if not isinstance(flg, dict):
+            continue
+        if "requirement_refs" in flg:
+            flg["requirement_refs"] = map_id_list(flg.get("requirement_refs"))
+        if "resolved_by" in flg and isinstance(flg.get("resolved_by"), str):
+            flg["resolved_by"] = map_id(flg.get("resolved_by"))
+    return body
 
 
 def get_client_factory(request: Request) -> Callable[[], Any]:
@@ -355,25 +479,49 @@ def create_app(
     @app.post("/api/simulate")
     async def simulate_architecture(request: Request):
         try:
-            payload = SimulationRequest.model_validate(json.loads(await request.body()))
+            body = json.loads(await request.body())
         except ValueError:
-            return _error_response(400, "invalid_request", "invalid simulation request")
+            logger.warning("simulate request had invalid JSON body")
+            return _error_response(400, "invalid_request", "invalid simulation request: malformed JSON")
+        body = _sanitize_analysis_body(body)
+        try:
+            payload = SimulationRequest.model_validate(body)
+        except PydanticValidationError as error:
+            detail = _validation_detail(error)
+            logger.warning("simulate request validation failed: %s", detail)
+            return _error_response(400, "invalid_simulation_request", f"Invalid simulation request: {detail}")
         return simulate(payload)
 
     @app.post("/api/cost")
     async def cost_analysis(request: Request):
         try:
-            payload = CostRequest.model_validate(json.loads(await request.body()))
+            body = json.loads(await request.body())
         except ValueError:
-            return _error_response(400, "invalid_request", "invalid cost request")
+            logger.warning("cost request had invalid JSON body")
+            return _error_response(400, "invalid_request", "invalid cost request: malformed JSON")
+        body = _sanitize_analysis_body(body)
+        try:
+            payload = CostRequest.model_validate(body)
+        except PydanticValidationError as error:
+            detail = _validation_detail(error)
+            logger.warning("cost request validation failed: %s", detail)
+            return _error_response(400, "invalid_cost_request", f"Invalid cost request: {detail}")
         return analyze_cost(payload)
 
     @app.post("/api/security")
     async def security_analysis(request: Request):
         try:
-            payload = SecurityRequest.model_validate(json.loads(await request.body()))
+            body = json.loads(await request.body())
         except ValueError:
-            return _error_response(400, "invalid_request", "invalid security request")
+            logger.warning("security request had invalid JSON body")
+            return _error_response(400, "invalid_request", "invalid security request: malformed JSON")
+        body = _sanitize_analysis_body(body)
+        try:
+            payload = SecurityRequest.model_validate(body)
+        except PydanticValidationError as error:
+            detail = _validation_detail(error)
+            logger.warning("security request validation failed: %s", detail)
+            return _error_response(400, "invalid_security_request", f"Invalid security request: {detail}")
         return analyze_security(payload)
 
     @app.get("/api/runs/{run_id}")
