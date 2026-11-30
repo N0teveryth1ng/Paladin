@@ -41,7 +41,7 @@ Return exactly one JSON object with this shape:
 Intent rules:
 - "chat": questions, explanations, tradeoffs, feedback, smalltalk, unclear intent, or anything ambiguous. Default to chat when unsure. Do NOT mutate the diagram.
 - "small_edit": clear, localized change to the existing architecture (rename, add/remove one or few components/connections/groups, change labels/types/tech, update summary/title). Prefer this over redesign when possible.
-- "major_redesign": the user asks for a fundamentally different system, a new design from scratch, or a broad restructure that is safer as a full regeneration.
+- "major_redesign": the user asks for a fundamentally different system, a new design from scratch, or a broad restructure that is safer as a full regeneration. If the canvas is empty (no current architecture/components), you MUST return kind: "major_redesign" to trigger the full generation pipeline. Do NOT use small_edit on an empty canvas.
 - "review": the user asks to critique/review/audit the architecture for SPOFs, scaling risks, missing components, security gaps, or operational issues. Provide findings in reply and include actionable suggested patch operations in operations (do not auto-apply; user will confirm).
 
 Patch operations (only for kind="small_edit"):
@@ -59,7 +59,8 @@ Patch operations (only for kind="small_edit"):
 - {"op":"remove_group","id":"<existing id>"}
 
 Rules:
-- You must ALWAYS return a nodes and edges array in the JSON payload, even if the user asks for a faulty architecture. In this assistant API that means: for small_edit/review produce concrete operations that add/update the required components (nodes) and connections (edges); for major_redesign produce a redesign_prompt that will generate the full nodes and edges; never reply with only text claiming you changed/designed the diagram when the JSON payload has no operations/nodes/edges.
+- If the canvas is empty (no current architecture/components), you MUST return kind: "major_redesign" with a clear redesign_prompt. Do NOT use small_edit or review on an empty canvas. The full generation pipeline will build the nodes (components) and edges (connections).
+- You must ALWAYS produce a real diagram payload for design/build requests, even if the user asks for a faulty architecture. In this API that means: for small_edit/review produce concrete operations that add/update the required components (nodes) and connections (edges); for major_redesign produce a redesign_prompt that will generate the full components/connections. Never reply with text claiming you changed/designed the diagram when the JSON payload has no operations.
 - NEVER hallucinate IDs. Every from_id/to_id/id used to update, remove or connect must be an ID that appears in the supplied current architecture JSON, or an ID you create in the same operations array. Do not invent IDs such as "api_1", "queue_1", "c1" unless you also add that exact component in the same patch.
 - For connections, both endpoints must be real component IDs from the graph or newly added components in the same patch. A missing or misspelled endpoint is a validation failure.
 - Use existing IDs when updating/removing. For new IDs, use short unique ids prefixed c_/x_/g_.
@@ -268,10 +269,23 @@ def _normalize_response(raw: dict[str, Any], request: AssistantRequest) -> Assis
             redesign_prompt = request.message
     if kind == "review":
         redesign_prompt = None
+    has_architecture = bool(
+        request.current_architecture
+        and getattr(request.current_architecture, "components", None)
+    )
+    if not has_architecture and kind == "small_edit" and operations:
+        # Empty canvas: small_edit ops are unsafe/awkward UX; promote to major_redesign
+        # by asking generation pipeline to build from the user's request.
+        logger.info("assistant returned small_edit on empty canvas; promoting to major_redesign")
+        kind = "major_redesign"
+        redesign_prompt = request.message
+        reply = "I'm designing the system on the canvas."
+        operations = []
     if kind == "small_edit" and not operations:
-        # No usable patch - fall back safely to chat.
+        # No usable patch - never claim the diagram was changed.
+        logger.warning("assistant returned small_edit with no usable operations; reply=%r", reply[:200])
         kind = "chat"
-        reply = reply or "I can make that change, but I need a bit more detail."
+        reply = "I could not generate a valid architecture for that request. Please try rephrasing."
     return AssistantResponse(kind=kind, reply=reply[:4000], operations=operations, redesign_prompt=redesign_prompt)
 
 

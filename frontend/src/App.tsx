@@ -1507,9 +1507,44 @@ export default function App() {
       selected_kind: selection?.kind === 'edge' ? 'connection' : (selection?.kind ?? null),
       simulation: simulation ?? null,
     })
-      .then((response) => {
+      .then(async (response) => {
         setPlanStep('planning');
-        if ((response.kind === 'small_edit' || response.kind === 'review') && response.operations.length > 0 && hasArchitecture) {
+        if ((response.kind === 'small_edit' || response.kind === 'review') && response.operations.length > 0) {
+          if (!hasArchitecture) {
+            setPlanStep('applying');
+            try {
+              const nextDraft = applyPatchOperations(entry.draft, response.operations);
+              if (!nextDraft.components || nextDraft.components.length === 0) {
+                console.error('[assist] auto-apply on empty canvas produced no components', JSON.stringify(response));
+                updateChatMessage(assistantId, {
+                  text: 'Failed to render the diagram. The AI returned an incomplete response (no diagram nodes/edges).',
+                  status: 'failed',
+                  activity: 'chat',
+                });
+                setPlanStep('idle');
+                return;
+              }
+              clearAnalysis();
+              await commitStructure(nextDraft);
+              setSelection(null);
+              updateChatMessage(assistantId, {
+                text: response.reply || 'Done. I\'ve designed the system on the canvas.',
+                status: 'complete',
+                activity: 'chat',
+              });
+              setPlanStep('done');
+              window.setTimeout(() => setPlanStep('idle'), 1200);
+            } catch (cause) {
+              console.error('[assist] auto-apply on empty canvas failed', cause);
+              updateChatMessage(assistantId, {
+                text: 'Applying this edit safely failed. Your diagram was not changed.',
+                status: 'failed',
+                activity: 'chat',
+              });
+              setPlanStep('idle');
+            }
+            return;
+          }
           const summary = summarizePatchOperations(response.operations, entry.draft);
           setPendingProposal({ assistantId, reply: response.reply || 'Proposed update to the current diagram.', operations: response.operations, summary });
           updateChatMessage(assistantId, {
