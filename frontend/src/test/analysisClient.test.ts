@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiRequestError, analyzeCost, analyzeSecurity, runSimulation, sendAssistant } from '../api/client';
+import { ApiRequestError, analyzeCost, analyzeSecurity, createUpdateRun, runSimulation, sendAssistant } from '../api/client';
 import type { AssistantRequest, SimulationResult } from '../api/types';
 import type { ArchitectureDraft } from '../types/architecture.generated';
 
@@ -104,6 +104,57 @@ describe('analysis client', () => {
       duration_s: 30,
     });
     expect(result).toEqual(SIMULATION);
+  });
+
+  it('normalizes bad-prefix drafts at the request boundary without mutating the caller', async () => {
+    const caller = {
+      ...DRAFT,
+      requirements: [{ ...DRAFT.requirements[0], id: 'r_1' }],
+      components: [{ ...DRAFT.components[0], id: 'c_service', requirement_refs: ['r_1'] }],
+      connections: [{
+        id: 'edge_1',
+        from: 'c_service',
+        to: 'c_service',
+        label: 'Self call',
+        type: 'sync',
+        assumed: false,
+        requirement_refs: ['r_1'],
+      }],
+    } as unknown as ArchitectureDraft;
+    const fetchMock = stubFetch(SIMULATION);
+
+    await runSimulation(caller, 1000, 60);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.current_architecture.requirements[0].id).toBe('req_1');
+    expect(body.current_architecture.components[0].id).toBe('cmp_service');
+    expect(body.current_architecture.components[0].requirement_refs).toEqual(['req_1']);
+    expect(body.current_architecture.connections[0]).toMatchObject({
+      id: 'cnx_1',
+      from: 'cmp_service',
+      to: 'cmp_service',
+      requirement_refs: ['req_1'],
+    });
+    expect(caller.components[0].id).toBe('c_service');
+    expect((caller.connections?.[0] as any).id).toBe('edge_1');
+  });
+
+  it('normalizes bad-prefix update drafts without mutating the caller', async () => {
+    const caller = {
+      ...DRAFT,
+      requirements: [{ ...DRAFT.requirements[0], id: 'r_1' }],
+      components: [{ ...DRAFT.components[0], id: 'c_service', requirement_refs: ['r_1'] }],
+    } as unknown as ArchitectureDraft;
+    const fetchMock = stubFetch({ run_id: 'run_1', state: 'queued', started_at: '', max_run_seconds: 60 });
+
+    await createUpdateRun('Add a cache', caller);
+
+    expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:8000/api/updates');
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.current_architecture.requirements[0].id).toBe('req_1');
+    expect(body.current_architecture.components[0].id).toBe('cmp_service');
+    expect(caller.components[0].id).toBe('c_service');
   });
 
   it('posts the cost request to the local route and parses the result', async () => {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
@@ -38,6 +39,7 @@ from app.api.models import (
 from app.llm.client import Completion
 from app.model.architecture import ArchitectureDraft
 from tests.fixtures.api.fake_client import FakeClient, success_draft
+from tests.fixtures.api.launcher import build_bundle
 
 CONFIG = SimpleNamespace(max_tokens=4096, timeout_s=5)
 
@@ -1083,3 +1085,132 @@ def test_multiple_clients_on_one_api_require_a_load_balancer() -> None:
     assert result.ok is False
     assert _check(result, "5.2").status == "fail"
     assert _check(result, "5.2").component_ids == ["cmp_api"]
+
+
+def _bad_prefix_payload() -> dict[str, Any]:
+    """A draft whose IDs use model-style prefixes instead of the schema ones."""
+
+    return {
+        "title": "Bad prefix design",
+        "summary": "A generated draft with c_, node_, x_ and r_ IDs.",
+        "requirements": [{
+            "id": "r_1",
+            "text": "Serve the application.",
+            "kind": "functional",
+            "source": "prompt",
+        }],
+        "components": [
+            {
+                "id": "c_client",
+                "type": "client",
+                "name": "Client",
+                "description": "Browser client.",
+                "assumed": False,
+                "requirement_refs": ["r_1"],
+                "attributes": {"Capacity-RPS": "10000"},
+            },
+            {
+                "id": "node_db",
+                "type": "database",
+                "name": "Database",
+                "description": "Stores application data.",
+                "assumed": False,
+                "requirement_refs": ["r_1"],
+                "attributes": {"capacity_rps": "10000", "replicas": "1"},
+            },
+        ],
+        "connections": [{
+            "id": "x_client_db",
+            "from": "c_client",
+            "to": "node_db",
+            "type": "sync",
+            "label": "query",
+            "technology": "sql",
+            "assumed": False,
+            "requirement_refs": ["r_1"],
+        }],
+        "groups": [],
+        "assumptions": [],
+        "flags": [],
+    }
+
+
+def test_simulate_accepts_bad_prefix_draft_and_returns_canonical_ids() -> None:
+    app = create_app(bundle=None)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/simulate",
+            json={"current_architecture": _bad_prefix_payload(), "peak_rps": 100, "duration_s": 60},
+        )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert {load["component_id"] for load in body["node_loads"]} == {"cmp_client", "cmp_db"}
+    connection_ids = {
+        connection_id
+        for check in body["validation"]["checks"]
+        for connection_id in check["connection_ids"]
+    }
+    assert "cnx_client_db" in connection_ids
+    checked_components = {
+        component_id
+        for check in body["validation"]["checks"]
+        for component_id in check["component_ids"]
+    }
+    assert "cmp_client" in checked_components
+
+
+def test_simulate_reports_exact_node_and_field_for_non_fixable_input() -> None:
+    payload = {"current_architecture": _bad_prefix_payload()}
+    payload["current_architecture"]["components"][0]["bogus_component_field"] = 7
+
+    app = create_app(bundle=None)
+    with TestClient(app) as client:
+        response = client.post("/api/simulate", json=payload)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "invalid_simulation_request"
+    message = response.json()["error"]["message"]
+    assert "current_architecture.components.0.bogus_component_field" in message
+    assert "Extra inputs are not permitted" in message
+    assert message != "invalid request"
+
+
+def test_assist_accepts_bad_prefix_draft_without_generic_invalid_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The launcher's helper assumes a freeze without selected_model; the
+    # committed freeze has one, so hide it only for this in-memory bundle.
+    from app.api import config as api_config
+
+    freeze_without_model = copy.deepcopy(api_config.load_freeze())
+    freeze_without_model.pop("selected_model", None)
+    monkeypatch.setattr(api_config, "load_freeze", lambda: copy.deepcopy(freeze_without_model))
+
+    scripted = {
+        "kind": "chat",
+        "reply": "The canvas shows a client and a database.",
+        "operations": [],
+        "redesign_prompt": None,
+    }
+    fake_client = FakeClient([json.dumps(scripted)])
+    app = create_app(bundle=build_bundle(), client_factory=lambda: fake_client)
+    body = {
+        "message": "What is on the canvas?",
+        "messages": [],
+        "current_architecture": _bad_prefix_payload(),
+        "canvas_graph": {
+            "nodes": [{"id": "node_client", "type": "component", "data": {"node": {"kind": "component"}}}],
+            "edges": [],
+        },
+    }
+
+    with TestClient(app) as client:
+        response = client.post("/api/assist", json=body)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["reply"] == scripted["reply"]
+    assert fake_client.calls == 1
+    prompt = json.dumps(fake_client.messages[0])
+    assert "cmp_client" in prompt
+    assert "cnx_client_db" in prompt

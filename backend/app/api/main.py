@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -23,6 +24,7 @@ from app.api.config import (
     load_freeze,
     startup_check,
 )
+from app.api.draft_sanitizer import sanitize_request_body
 from app.api.analysis import analyze_cost, analyze_security, simulate
 from app.api.assistant import run_assistant
 from app.api.chat import respond_to_chat
@@ -99,7 +101,7 @@ def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status_code, content=_error_body(code, message))
 
 
-def _validation_detail(error: PydanticValidationError, *, limit: int = 6) -> str:
+def _validation_detail(error: PydanticValidationError | RequestValidationError, *, limit: int = 6) -> str:
     parts: list[str] = []
     for item in error.errors()[:limit]:
         loc = ".".join(str(x) for x in item.get("loc", []) if x != "__root__")
@@ -112,114 +114,7 @@ def _validation_detail(error: PydanticValidationError, *, limit: int = 6) -> str
     return detail
 
 
-def _coerce_attribute_strings(value: Any) -> Any:
-    """Best-effort: coerce component attribute values to strings to tolerate LLM numeric outputs."""
-    if isinstance(value, dict):
-        # If this looks like an attribute map (dict[str, scalar]) inside a component, coerce scalars to str.
-        # We only coerce when the dict is under 'attributes' key; handled by walking.
-        return {k: _coerce_attribute_strings(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_coerce_attribute_strings(v) for v in value]
-    return value
-
-
-_ID_PREFIX_FIXES = {
-    "components": ("cmp_", ("c_", "comp_", "component_")),
-    "connections": ("cnx_", ("x_", "conn_", "connection_", "edge_")),
-    "groups": ("grp_", ("g_", "group_")),
-    "requirements": ("req_", ("r_", "requirement_")),
-    "assumptions": ("asm_", ("a_", "assumption_")),
-    "flags": ("flg_", ("f_", "flag_")),
-}
-
-
-def _normalize_id(raw: Any, canonical: str, bad_prefixes: tuple[str, ...]) -> str | None:
-    if not isinstance(raw, str) or not raw:
-        return None
-    s = raw.strip()
-    if s.startswith(canonical):
-        return s
-    for bad in bad_prefixes:
-        if s.startswith(bad):
-            return canonical + s[len(bad):]
-    # If it has no known prefix but looks like a plain id, don't guess except very obvious cases.
-    return s
-
-
-def _sanitize_analysis_body(body: Any) -> Any:
-    if not isinstance(body, dict):
-        return body
-    arch = body.get("current_architecture")
-    if not isinstance(arch, dict):
-        return body
-
-    # Build ID remap tables for common LLM prefix mistakes.
-    remap: dict[str, str] = {}
-    for key, (canonical, bad_prefixes) in _ID_PREFIX_FIXES.items():
-        items = arch.get(key)
-        if not isinstance(items, list):
-            continue
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            old = item.get("id")
-            new = _normalize_id(old, canonical, bad_prefixes)
-            if isinstance(old, str) and isinstance(new, str) and old != new:
-                remap[old] = new
-                item["id"] = new
-
-    def map_id(value: Any) -> Any:
-        return remap.get(value, value) if isinstance(value, str) else value
-
-    def map_id_list(value: Any) -> Any:
-        if not isinstance(value, list):
-            return value
-        return [remap.get(v, v) if isinstance(v, str) else v for v in value]
-
-    # Remap references across the draft.
-    for comp in arch.get("components") or []:
-        if not isinstance(comp, dict):
-            continue
-        attrs = comp.get("attributes")
-        if isinstance(attrs, dict):
-            comp["attributes"] = {
-                str(k): (v if isinstance(v, str) else str(v))
-                for k, v in attrs.items()
-                if k is not None and v is not None
-            }
-        if "requirement_refs" in comp:
-            comp["requirement_refs"] = map_id_list(comp.get("requirement_refs"))
-    for conn in arch.get("connections") or []:
-        if not isinstance(conn, dict):
-            continue
-        if "from" in conn:
-            conn["from"] = map_id(conn.get("from"))
-        if "to" in conn:
-            conn["to"] = map_id(conn.get("to"))
-        if "requirement_refs" in conn:
-            conn["requirement_refs"] = map_id_list(conn.get("requirement_refs"))
-    for grp in arch.get("groups") or []:
-        if not isinstance(grp, dict):
-            continue
-        if "members" in grp:
-            grp["members"] = map_id_list(grp.get("members"))
-        if "parent_id" in grp and isinstance(grp.get("parent_id"), str):
-            grp["parent_id"] = map_id(grp.get("parent_id"))
-        if "requirement_refs" in grp:
-            grp["requirement_refs"] = map_id_list(grp.get("requirement_refs"))
-    for asm in arch.get("assumptions") or []:
-        if not isinstance(asm, dict):
-            continue
-        if "element_refs" in asm:
-            asm["element_refs"] = map_id_list(asm.get("element_refs"))
-    for flg in arch.get("flags") or []:
-        if not isinstance(flg, dict):
-            continue
-        if "requirement_refs" in flg:
-            flg["requirement_refs"] = map_id_list(flg.get("requirement_refs"))
-        if "resolved_by" in flg and isinstance(flg.get("resolved_by"), str):
-            flg["resolved_by"] = map_id(flg.get("resolved_by"))
-    return body
+_sanitize_analysis_body = sanitize_request_body
 
 
 def get_client_factory(request: Request) -> Callable[[], Any]:
@@ -335,7 +230,9 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError):
-        return _error_response(400, "invalid_request", "invalid request")
+        detail = _validation_detail(exc)
+        logger.warning("request validation failed path=%s detail=%s", request.url.path, detail)
+        return _error_response(400, "invalid_request", f"Invalid request: {detail}")
 
     @app.get("/api/health")
     def health():
@@ -396,9 +293,17 @@ def create_app(
         if selected is None:
             return _error_response(503, "no_model_selected", NO_MODEL_MESSAGE)
         try:
-            payload = UpdateRequest.model_validate(json.loads(await request.body()))
+            body = json.loads(await request.body())
         except ValueError:
-            return _error_response(400, "invalid_request", "invalid architecture update request")
+            logger.warning("update request had invalid JSON body")
+            return _error_response(400, "invalid_request", "invalid update request: malformed JSON")
+        body = _sanitize_analysis_body(body)
+        try:
+            payload = UpdateRequest.model_validate(body)
+        except PydanticValidationError as error:
+            detail = _validation_detail(error)
+            logger.warning("update request validation failed: %s", detail)
+            return _error_response(400, "invalid_request", f"Invalid update request: {detail}")
         architecture = payload.current_architecture.model_dump(mode="json")
         prompt = (
             "Apply the user's request as a targeted update to the existing architecture below.\n"
@@ -445,12 +350,24 @@ def create_app(
             return _error_response(500, "internal_error", "The assistant could not reply. Your diagram was not changed.")
 
     @app.post("/api/assist", response_model=AssistantResponse)
-    def assist(
-        payload: AssistantRequest,
+    async def assist(
+        request: Request,
         client_factory_dependency: Callable[[], Any] = Depends(get_client_factory),
     ):
         if selected is None:
             return _error_response(503, "no_model_selected", NO_MODEL_MESSAGE)
+        try:
+            body = json.loads(await request.body())
+        except ValueError:
+            logger.warning("assist request had invalid JSON body")
+            return _error_response(400, "invalid_request", "invalid assist request: malformed JSON")
+        body = _sanitize_analysis_body(body)
+        try:
+            payload = AssistantRequest.model_validate(body)
+        except PydanticValidationError as error:
+            detail = _validation_detail(error)
+            logger.warning("assist request validation failed: %s", detail)
+            return _error_response(400, "invalid_request", f"Invalid assist request: {detail}")
         context = {
             "message_chars": len(payload.message),
             "has_architecture": payload.current_architecture is not None,
@@ -458,7 +375,9 @@ def create_app(
             "has_simulation": payload.simulation is not None,
         }
         try:
-            result = run_assistant(payload, client_factory_dependency(), selected.config)
+            result = await run_in_threadpool(
+                run_assistant, payload, client_factory_dependency(), selected.config
+            )
             return result
         except RateLimitedError as error:
             logger.warning("assist request rate limited: %s error=%s", context, error)

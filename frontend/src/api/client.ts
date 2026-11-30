@@ -23,6 +23,11 @@ import type {
   UpdateRunRequest,
 } from './types';
 import type { ArchitectureDraft } from '../types/architecture.generated';
+import {
+  normalizeAssistantRequest,
+  normalizeDraftAndChaos,
+  normalizeDraftForAnalysis,
+} from '../app/draftNormalization';
 
 const LOCAL_BACKEND_ORIGIN = 'http://127.0.0.1:8000';
 const RUNS_PATH = '/api/runs';
@@ -79,7 +84,7 @@ export async function createUpdateRun(
 ): Promise<CreateRunResponse> {
   const body: UpdateRunRequest = {
     request,
-    current_architecture: currentArchitecture,
+    current_architecture: normalizeDraftForAnalysis(currentArchitecture),
   };
   const response = await fetch(`${LOCAL_BACKEND_ORIGIN}/api/updates`, {
     method: 'POST',
@@ -119,7 +124,7 @@ export async function sendAssistant(request: AssistantRequest): Promise<Assistan
   const response = await fetch(`${LOCAL_BACKEND_ORIGIN}/api/assist`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
+    body: JSON.stringify(normalizeAssistantRequest(request)),
   });
   if (!response.ok) throw await readError(response);
   const raw = await response.text();
@@ -149,11 +154,12 @@ export async function runSimulation(
   durationS: number,
   chaosEvents: SimulationRequest['chaos_events'] = [],
 ): Promise<SimulationResult> {
+  const normalized = normalizeDraftAndChaos(currentArchitecture, chaosEvents);
   const body: SimulationRequest = {
-    current_architecture: currentArchitecture,
+    current_architecture: normalized.draft,
     peak_rps: peakRps,
     duration_s: durationS,
-    ...(chaosEvents.length > 0 ? { chaos_events: chaosEvents } : {}),
+    ...(normalized.chaosEvents.length > 0 ? { chaos_events: normalized.chaosEvents } : {}),
   };
   const response = await fetch(`${LOCAL_BACKEND_ORIGIN}/api/simulate`, {
     method: 'POST',
@@ -171,7 +177,7 @@ export async function analyzeCost(
   averagePayloadSizeKb = 1,
 ): Promise<CostResult> {
   const body: CostRequest = {
-    current_architecture: currentArchitecture,
+    current_architecture: normalizeDraftForAnalysis(currentArchitecture),
     peak_rps: peakRps,
     duration_s: durationS,
     average_payload_size_kb: averagePayloadSizeKb,
@@ -186,7 +192,7 @@ export async function analyzeCost(
 }
 
 export async function analyzeSecurity(currentArchitecture: ArchitectureDraft): Promise<SecurityResult> {
-  const body: SecurityRequest = { current_architecture: currentArchitecture };
+  const body: SecurityRequest = { current_architecture: normalizeDraftForAnalysis(currentArchitecture) };
   const response = await fetch(`${LOCAL_BACKEND_ORIGIN}/api/security`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
