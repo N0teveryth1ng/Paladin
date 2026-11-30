@@ -172,6 +172,9 @@ class CostRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     current_architecture: ArchitectureDraft
+    peak_rps: float = 1000.0
+    duration_s: int = 3600
+    average_payload_size_kb: float = 1.0
 
 
 class CostItem(BaseModel):
@@ -194,6 +197,10 @@ class CostResult(BaseModel):
     monthly_hours: int = 730
     hourly_total_usd: float
     monthly_total_usd: float
+    compute_monthly_usd: float = 0.0
+    storage_monthly_usd: float = 0.0
+    data_transfer_monthly_usd: float = 0.0
+    total_monthly_bill_usd: float = 0.0
     items: list[CostItem]
 
 

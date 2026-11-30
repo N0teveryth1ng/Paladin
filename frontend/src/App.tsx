@@ -1675,7 +1675,7 @@ export default function App() {
     setSimulationBusy(true);
     setAnalysisError(null);
     try {
-      const result = await analyzeCostApi(entry.draft);
+      const result = await analyzeCostApi(entry.draft, peakRps, durationS, 1);
       setCostAnalysis(result);
       setDashboardTab('cost');
       setSelection(null);
@@ -1684,7 +1684,7 @@ export default function App() {
     } finally {
       setSimulationBusy(false);
     }
-  }, [entry.draft]);
+  }, [entry.draft, peakRps, durationS]);
 
   const handleRunSecurity = useCallback(async (): Promise<void> => {
     setSimulationBusy(true);
@@ -2365,19 +2365,11 @@ export default function App() {
                 <EmptyState title="Awaiting cost analysis" detail="No cost analysis has been run for this design." />
               ) : (
                 <>
-                  <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-5 py-5 shadow-sm">
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Estimated monthly spend</div>
-                    <div className="mt-2 font-mono text-[34px] font-semibold leading-none tabular-nums tracking-tight text-zinc-100">
-                      {costAnalysis.currency} {formatMetric(costAnalysis.monthly_total_usd, 2)}
-                    </div>
-                    <p className="m-0 mt-2.5 font-mono text-[11px] tabular-nums text-zinc-500">
-                      {formatMetric(costAnalysis.monthly_hours)} hours/month · {costAnalysis.currency} {formatMetric(costAnalysis.hourly_total_usd, 2)} per hour
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-                    <MetricTile label="Hourly rate" value={`${costAnalysis.currency} ${formatMetric(costAnalysis.hourly_total_usd, 2)}`} />
-                    <MetricTile label="Monthly hours" value={formatMetric(costAnalysis.monthly_hours)} />
-                    <MetricTile label="Components" value={formatMetric(costAnalysis.items.length)} />
+                  <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                    <MetricTile label="Compute Cost" value={`${costAnalysis.currency} ${formatMetric(costAnalysis.compute_monthly_usd ?? 0, 2)}`} />
+                    <MetricTile label="Storage Cost" value={`${costAnalysis.currency} ${formatMetric(costAnalysis.storage_monthly_usd ?? 0, 2)}`} />
+                    <MetricTile label="Data Transfer Cost" value={`${costAnalysis.currency} ${formatMetric(costAnalysis.data_transfer_monthly_usd ?? 0, 2)}`} />
+                    <MetricTile label="Total Monthly Bill" value={`${costAnalysis.currency} ${formatMetric(costAnalysis.total_monthly_bill_usd ?? costAnalysis.monthly_total_usd, 2)}`} />
                   </div>
                   <p data-testid="cost-summary" className="m-0 font-mono text-[11px] tabular-nums text-zinc-500">
                     Currency: {costAnalysis.currency} · Monthly hours: {costAnalysis.monthly_hours} ·

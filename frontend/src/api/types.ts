@@ -194,6 +194,9 @@ export interface SimulationResult {
 
 export interface CostRequest {
   current_architecture: ArchitectureDraft;
+  peak_rps?: number;
+  duration_s?: number;
+  average_payload_size_kb?: number;
 }
 
 export interface CostItem {
@@ -212,6 +215,10 @@ export interface CostResult {
   monthly_hours: number;
   hourly_total_usd: number;
   monthly_total_usd: number;
+  compute_monthly_usd?: number;
+  storage_monthly_usd?: number;
+  data_transfer_monthly_usd?: number;
+  total_monthly_bill_usd?: number;
   items: CostItem[];
 }
 

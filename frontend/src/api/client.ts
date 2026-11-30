@@ -135,8 +135,18 @@ export async function runSimulation(
   return (await response.json()) as SimulationResult;
 }
 
-export async function analyzeCost(currentArchitecture: ArchitectureDraft): Promise<CostResult> {
-  const body: CostRequest = { current_architecture: currentArchitecture };
+export async function analyzeCost(
+  currentArchitecture: ArchitectureDraft,
+  peakRps = 1000,
+  durationS = 3600,
+  averagePayloadSizeKb = 1,
+): Promise<CostResult> {
+  const body: CostRequest = {
+    current_architecture: currentArchitecture,
+    peak_rps: peakRps,
+    duration_s: durationS,
+    average_payload_size_kb: averagePayloadSizeKb,
+  };
   const response = await fetch(`${LOCAL_BACKEND_ORIGIN}/api/cost`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

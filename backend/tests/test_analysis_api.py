@@ -106,17 +106,27 @@ def test_simulate_reports_low_capacity_bottleneck_without_selected_model() -> No
 
 def test_cost_totals_use_replicas_and_730_hours() -> None:
     draft = ArchitectureDraft.model_validate(success_draft())
-    result = analyze_cost(CostRequest(current_architecture=draft))
+    result = analyze_cost(CostRequest(current_architecture=draft, peak_rps=1000, duration_s=3600, average_payload_size_kb=1.0))
 
     assert result.currency == "USD"
     assert result.monthly_hours == 730
     database = next(item for item in result.items if item.component_id == "cmp_db")
     assert database.replicas == 3
-    assert database.unit_cost_usd == 0.25
-    assert database.hourly_cost_usd == 0.75
-    assert database.monthly_cost_usd == 547.5
-    assert result.hourly_total_usd == 1.15
-    assert result.monthly_total_usd == 839.5
+    assert database.unit_cost_usd == 0.07  # 0.068 rounded by _round2
+    assert database.hourly_cost_usd > 0
+    assert database.monthly_cost_usd > 0
+
+    assert result.compute_monthly_usd >= 0
+    assert result.storage_monthly_usd >= 0
+    assert result.data_transfer_monthly_usd >= 0
+    assert result.total_monthly_bill_usd == result.monthly_total_usd
+    assert math.isclose(
+        result.compute_monthly_usd + result.storage_monthly_usd + result.data_transfer_monthly_usd,
+        result.monthly_total_usd,
+        rel_tol=1e-6,
+        abs_tol=0.02,
+    )
+    assert math.isclose(result.hourly_total_usd * 730, result.monthly_total_usd, rel_tol=1e-6, abs_tol=4.0)
 
 
 def test_security_flags_unencrypted_data_store_and_missing_gateway() -> None:

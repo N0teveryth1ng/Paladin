@@ -1298,20 +1298,110 @@ def simulate(request: SimulationRequest) -> SimulationResult:
     )
 
 
+# FinOps pricing matrix (hourly compute rates; storage rates in $/GB-month).
+PRICING_MATRIX: dict[str, float] = {
+    "db.t3.medium": 0.068,
+    "m5.large": 0.096,
+    "s3 standard": 0.023,
+    "s3_standard": 0.023,
+    "gp3": 0.08,
+}
+
+COMPUTE_PRICING_BY_TYPE: dict[str, float] = {
+    "client": 0.0,
+    "api_gateway": 0.08,
+    "load_balancer": 0.12,
+    "service": 0.10,
+    "worker": 0.06,
+    "database": 0.068,
+    "cache": 0.12,
+    "message_queue": 0.09,
+    "object_storage": 0.023,
+    "cdn": 0.15,
+    "auth_provider": 0.07,
+    "search_index": 0.18,
+    "scheduler": 0.04,
+    "external_service": 0.02,
+}
+
+STORAGE_RATE_PER_GB_MONTH: dict[str, float] = {
+    "database": 0.10,
+    "object_storage": 0.023,
+}
+
+EGRESS_RATE_PER_GB_USD = 0.02
+DEFAULT_PAYLOAD_SIZE_KB = 1.0
+
+
+def _lookup_hourly_rate(component: Component, attributes: dict[str, str]) -> tuple[float, str]:
+    """Resolve hourly compute rate from pricing matrix/attributes."""
+    for key in ("instance_type", "pricing_tier", "sku", "technology"):
+        raw = attributes.get(key)
+        if not raw:
+            raw = str(getattr(component, key, "") or "")
+        if not raw:
+            continue
+        normalized = str(raw).strip().lower()
+        if normalized in PRICING_MATRIX:
+            return float(PRICING_MATRIX[normalized]), f"pricing_matrix[{normalized}]"
+        compact = normalized.replace(" ", "_")
+        if compact in PRICING_MATRIX:
+            return float(PRICING_MATRIX[compact]), f"pricing_matrix[{compact}]"
+
+    explicit = _parse_number(attributes.get("hourly_cost_usd"), minimum=0)
+    if explicit is not None and "hourly_cost_usd" in (component.attributes or {}):
+        return float(explicit), "component.attributes.hourly_cost_usd"
+
+    comp_type = _type_name(component)
+    if comp_type in COMPUTE_PRICING_BY_TYPE:
+        return float(COMPUTE_PRICING_BY_TYPE[comp_type]), f"pricing_matrix[type={comp_type}]"
+
+    default = DEFAULT_ATTRIBUTES.get(comp_type, DEFAULT_ATTRIBUTES["service"]).get("hourly_cost_usd", "0.00")
+    return float(_parse_number(default, minimum=0) or 0.0), "default_hourly_cost_usd"
+
+
+def _resolved_region(component: Component, groups: list[Any]) -> str | None:
+    return _canonical_region(_region(component) or _group_region(component.id, groups))
+
+
+def _storage_monthly_cost(component: Component, attributes: dict[str, str], peak_rps: float, duration_s: int, payload_kb: float) -> float:
+    comp_type = _type_name(component)
+    if comp_type not in STORAGE_RATE_PER_GB_MONTH:
+        return 0.0
+    written_gb = max(0.0, peak_rps) * max(0, duration_s) * max(0.0, payload_kb) / 1024.0 / 1024.0
+    queue_depth = _parse_number(attributes.get("queue_depth"), minimum=0) or 0.0
+    storage_gb = max(written_gb, queue_depth * max(0.0, payload_kb) / 1024.0 / 1024.0)
+    return storage_gb * STORAGE_RATE_PER_GB_MONTH[comp_type]
+
+
 def analyze_cost(request: CostRequest) -> CostResult:
-    """Estimate hourly and monthly run cost from replica-adjusted attributes."""
+    """Estimate FinOps-grade cost: compute, storage, and cross-region egress."""
+
+    draft = request.current_architecture
+    components = list(draft.components)
+    groups = list(getattr(draft, "groups", []) or [])
+    peak_rps = max(0.0, float(request.peak_rps or 0.0))
+    duration_s = max(1, int(request.duration_s or 3600))
+    payload_kb = max(0.0, float(request.average_payload_size_kb or DEFAULT_PAYLOAD_SIZE_KB))
+    monthly_scale = (MONTHLY_HOURS * 3600.0) / float(duration_s)
 
     items: list[CostItem] = []
-    hourly_total = 0.0
-    monthly_total = 0.0
-    for component in request.current_architecture.components:
+    compute_monthly_total = 0.0
+    storage_monthly_total = 0.0
+
+    for component in components:
         attributes = effective_attributes(component)
         replicas = _replicas(attributes)
-        unit_cost = _unit_cost(attributes)
-        hourly = _round2(unit_cost * replicas)
-        monthly = _round2(unit_cost * replicas * MONTHLY_HOURS)
-        hourly_total += hourly
-        monthly_total += monthly
+        unit_cost, basis = _lookup_hourly_rate(component, attributes)
+        compute_hourly = unit_cost * replicas
+        compute_monthly = compute_hourly * MONTHLY_HOURS
+        # Storage: $/GB-month applied to estimated stored/written volume.
+        storage_monthly = _storage_monthly_cost(component, attributes, peak_rps, duration_s, payload_kb)
+        monthly = compute_monthly + storage_monthly
+        hourly = compute_hourly + (storage_monthly / MONTHLY_HOURS if MONTHLY_HOURS else 0.0)
+
+        compute_monthly_total += compute_monthly
+        storage_monthly_total += storage_monthly
         items.append(
             CostItem(
                 component_id=component.id,
@@ -1319,14 +1409,33 @@ def analyze_cost(request: CostRequest) -> CostResult:
                 type=_type_name(component),
                 replicas=replicas,
                 unit_cost_usd=_round2(unit_cost),
-                hourly_cost_usd=hourly,
-                monthly_cost_usd=monthly,
-                basis="component.attributes.hourly_cost_usd x replicas",
+                hourly_cost_usd=_round2(hourly),
+                monthly_cost_usd=_round2(monthly),
+                basis=basis + (" + storage_gb_month" if storage_monthly > 0 else ""),
             )
         )
+
+    # Data egress: cross-region edges charged at $0.02/GB for transferred volume.
+    egress_monthly_total = 0.0
+    regions_by_id = {c.id: _resolved_region(c, groups) for c in components}
+    for connection in list(getattr(draft, "connections", []) or []):
+        source_region = regions_by_id.get(getattr(connection, "from_", None))
+        target_region = regions_by_id.get(getattr(connection, "to", None))
+        if not source_region or not target_region or source_region == target_region:
+            continue
+        transferred_gb = peak_rps * duration_s * payload_kb / 1024.0 / 1024.0
+        egress_monthly_total += transferred_gb * EGRESS_RATE_PER_GB_USD * monthly_scale
+
+    hourly_total = (compute_monthly_total + storage_monthly_total + egress_monthly_total) / MONTHLY_HOURS
+    monthly_total = compute_monthly_total + storage_monthly_total + egress_monthly_total
+
     return CostResult(
         hourly_total_usd=_round2(hourly_total),
         monthly_total_usd=_round2(monthly_total),
+        compute_monthly_usd=_round2(compute_monthly_total),
+        storage_monthly_usd=_round2(storage_monthly_total),
+        data_transfer_monthly_usd=_round2(egress_monthly_total),
+        total_monthly_bill_usd=_round2(monthly_total),
         items=items,
     )
 
