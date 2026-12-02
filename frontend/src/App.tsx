@@ -189,7 +189,7 @@ function ValidationGroupPanel({ group, checks, hasSimulation }: {
       </div>
       <div className="p-3">
         {!hasSimulation ? (
-          <p className="m-0 text-[11px] leading-relaxed text-fg-faint">Awaiting simulation.</p>
+          <p className="m-0 text-[11px] leading-relaxed text-gray-400 dark:text-zinc-500">Awaiting simulation.</p>
         ) : issues.length === 0 ? (
           <div className="flex items-center gap-2 rounded-lg border border-ok/20 bg-ok/[0.05] px-3 py-2.5 text-[11px] text-ok">
             <span className="h-1.5 w-1.5 rounded-full bg-ok" aria-hidden="true" />
@@ -209,13 +209,13 @@ function ValidationGroupPanel({ group, checks, hasSimulation }: {
                 )}
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-[11px] font-medium text-fg-muted">{check.id}</span>
+                  <span className="font-mono text-[11px] font-medium text-gray-500 dark:text-zinc-400">{check.id}</span>
                   <SeverityChip severity={check.severity} />
-                  <span className="text-[12px] font-medium text-fg">{check.title}</span>
+                  <span className="text-[12px] font-medium text-gray-900 dark:text-white">{check.title}</span>
                 </div>
-                <p className="m-0 mt-1 text-[11px] leading-relaxed text-fg-muted">{check.message}</p>
+                <p className="m-0 mt-1 text-[11px] leading-relaxed text-gray-500 dark:text-zinc-400">{check.message}</p>
                 {check.recommendation ? (
-                  <p className="m-0 mt-1 text-[11px] leading-relaxed text-fg-muted">Fix: {check.recommendation}</p>
+                  <p className="m-0 mt-1 text-[11px] leading-relaxed text-gray-500 dark:text-zinc-400">Fix: {check.recommendation}</p>
                 ) : null}
               </li>
             ))}
@@ -1944,7 +1944,7 @@ export default function App() {
 
   return (
     <div
-      className="relative h-screen w-screen overflow-hidden bg-app font-sans text-[13px] text-fg antialiased"
+      className="relative h-screen w-screen overflow-hidden bg-app font-sans text-[13px] text-gray-900 dark:text-white antialiased"
       data-theme={theme}
       data-fixture={entry.name}
       style={{ '--paladin-sidebar-width': sidebarCollapsed ? '3.5rem' : `${sidebarWidth}px` } as CSSProperties}
@@ -2028,7 +2028,7 @@ export default function App() {
                       .map((session) => (
                         <div
                           key={session.id}
-                          className={`chat-history-item flex items-stretch gap-1.5 rounded-lg border p-1.5 transition-colors ${session.id === activeChatId ? 'is-active border-accent/40 bg-accent/10' : 'border-line bg-hover hover:bg-active'}`}
+                          className={`chat-history-item flex items-stretch gap-1.5 rounded-lg border p-1.5 transition-colors ${session.id === activeChatId ? 'is-active border-accent/40 bg-accent/10' : 'border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] hover:bg-gray-200 dark:hover:bg-[#3A3A3A]'}`}
                         >
                           {renamingChatId === session.id ? (
                             <div className="chat-history-rename flex w-full gap-1 p-0.5">
@@ -2048,13 +2048,13 @@ export default function App() {
                             </div>
                           ) : (
                             <>
-                              <button type="button" className="chat-history-select flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-lg px-2 py-1 text-left transition-colors hover:bg-hover" onClick={() => switchToChat(session.id)}>
-                                <span className="chat-history-title flex min-w-0 items-center gap-1 truncate text-[12px] font-medium text-fg">
+                              <button type="button" className="chat-history-select flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-lg px-2 py-1 text-left transition-colors hover:bg-gray-100 dark:hover:bg-[#333333]" onClick={() => switchToChat(session.id)}>
+                                <span className="chat-history-title flex min-w-0 items-center gap-1 truncate text-[12px] font-medium text-gray-900 dark:text-white">
                                   {session.pinned ? <span className="chat-pin text-warn">★</span> : null}
                                   {session.id === activeChatId ? <span className="text-accent">•</span> : null}
                                   <span className="truncate">{session.title || 'New chat'}</span>
                                 </span>
-                                <span className="chat-history-date text-[11px] text-fg-faint">
+                                <span className="chat-history-date text-[11px] text-gray-400 dark:text-zinc-500">
                                   {session.updatedAt ? new Date(session.updatedAt).toLocaleString() : ''}{session.draft ? ' · design attached' : ''}
                                 </span>
                               </button>
@@ -2097,7 +2097,7 @@ export default function App() {
                         {message.text}
                         {message.status === 'working' && message.activity === 'design' ? <RunStatus run={pending} error={null} /> : null}
                         {message.status === 'working' && message.activity === 'chat' ? (
-                          <span className="chat-thinking mt-2 inline-flex items-center gap-2 text-[11px] text-fg-muted">
+                          <span className="chat-thinking mt-2 inline-flex items-center gap-2 text-[11px] text-gray-500 dark:text-zinc-400">
                             <i className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" aria-hidden="true" />
                             {planStep !== 'idle' && planStep !== 'done' ? PLAN_LABELS[planStep] : 'Thinking'}
                           </span>
@@ -2115,7 +2115,7 @@ export default function App() {
                     <strong className="font-semibold text-gray-900 dark:text-white">Proposed edit</strong>
                     <span className="text-[11px] text-gray-500 dark:text-zinc-400">Review before applying</span>
                   </div>
-                  <ul className="chat-scrollbar patch-proposal-list mb-2 max-h-36 overflow-auto pl-4 text-[12px] leading-relaxed text-fg-2">
+                  <ul className="chat-scrollbar patch-proposal-list mb-2 max-h-36 overflow-auto pl-4 text-[12px] leading-relaxed text-gray-700 dark:text-zinc-200">
                     {pendingProposal.summary.map((s, i) => <li key={i}>{s}</li>)}
                   </ul>
                   <div className="patch-proposal-actions flex gap-2">
@@ -2125,7 +2125,7 @@ export default function App() {
                 </div>
               ) : null}
               {planStep !== 'idle' && planStep !== 'done' && !pendingProposal ? (
-                <div className="plan-status mx-3 mb-2 rounded-lg border border-line bg-hover px-3 py-1.5 text-[11px] text-fg-muted" aria-live="polite">
+                <div className="plan-status mx-3 mb-2 rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] px-3 py-1.5 text-[11px] text-gray-500 dark:text-zinc-400" aria-live="polite">
                   {PLAN_LABELS[planStep]}
                 </div>
               ) : null}
@@ -2172,7 +2172,7 @@ export default function App() {
               );
             })}
             <div className="ml-auto flex shrink-0 items-center gap-3 pl-3">
-              <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-fg-muted">
+              <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-gray-500 dark:text-zinc-400">
                 <span className="h-1.5 w-1.5 rounded-full bg-ok" />
                 Local workspace
               </span>
@@ -2197,7 +2197,7 @@ export default function App() {
           {dashboardTab === 'canvas' ? (
           <>
           {telemetryTicks > 0 ? (
-            <div data-testid="playback-bar" className="flex shrink-0 items-center gap-3 border-b border-line bg-hover px-4 py-2">
+            <div data-testid="playback-bar" className="flex shrink-0 items-center gap-3 border-b border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] px-4 py-2">
               <Button
                 type="button"
                 size="xs"
@@ -2205,7 +2205,7 @@ export default function App() {
                 data-testid="playback-play"
                 aria-label={isPlaying ? 'Pause telemetry' : 'Play telemetry'}
                 onClick={() => setIsPlaying((current) => !current)}
-                className="border-line bg-hover font-medium text-fg hover:bg-active"
+                className="border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] font-medium text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-[#3A3A3A]"
               >
                 {isPlaying ? <Pause className="h-3 w-3 fill-current" aria-hidden="true" /> : <Play className="h-3 w-3 fill-current" aria-hidden="true" />}
                 {isPlaying ? 'Pause' : 'Play'}
@@ -2223,7 +2223,7 @@ export default function App() {
                 }}
                 className="h-1.5 w-40 cursor-pointer accent-accent p-0"
               />
-              <span data-testid="playback-tick" className="text-[11px] tabular-nums text-fg-muted">
+              <span data-testid="playback-tick" className="text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">
                 {activeTick}/{telemetryTicks - 1} · {formatMetric(activeTick * telemetryTickSeconds)}s
               </span>
               {failedNodeIds.length > 0 ? (
