@@ -127,16 +127,17 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
   const alerted = data.bottleneck === true || cascading;
   const categoryColor = categoryColorFor(component.type);
   const isDark = theme === 'dark';
+  const width = Math.max(180, Math.min(220, node.width));
 
   return (
     <div
       className={cn(
-        'component-node group relative flex h-full w-full items-stretch overflow-hidden rounded-xl border text-fg transition-all duration-150',
-        'min-w-[150px] px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.25)]',
+        'component-node group relative flex h-full w-full items-center overflow-hidden rounded-xl border text-fg transition-all duration-150',
+        'px-3 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.28)]',
         isDark ? 'bg-[#1E293B] border-white/10 text-white' : 'bg-[#F8FAFC] border-slate-200 text-slate-900',
-        !killed && !alerted && 'hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(0,0,0,0.35)] hover:border-white/20',
+        !killed && !alerted && 'hover:scale-[1.02] hover:border-cyan-400/80 hover:shadow-[0_0_0_1px_rgba(34,211,238,0.45),0_14px_30px_rgba(0,0,0,0.4)]',
         component.assumed && 'assumed border-dashed',
-        data.connectedToSelection && 'connected-to-selection ring-2 ring-accent/70',
+        data.connectedToSelection && 'connected-to-selection ring-2 ring-cyan-400/60',
         cascading && 'telemetry-failed',
       )}
       data-testid="component-node"
@@ -152,9 +153,10 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
         component.technology ?? 'no technology'
       }${killed ? ', killed by chaos' : ''}${data.bottleneck ? ', bottleneck' : ''}${cascading ? ', cascading failure' : ''}`}
       style={{
-        width: node.width,
+        width,
         height: node.height,
-        minWidth: node.width,
+        minWidth: 180,
+        maxWidth: 220,
         minHeight: node.height,
         borderLeftWidth: 4,
         borderLeftColor: killed ? '#52525b' : alerted ? '#ef4444' : categoryColor,
@@ -200,7 +202,7 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
 
       <span
         className={cn(
-          'component-icon grid h-9 w-9 shrink-0 place-items-center rounded-lg border',
+          'component-icon grid h-8 w-8 shrink-0 place-items-center rounded-md border',
           isDark ? 'border-white/10 bg-slate-900/70' : 'border-slate-200 bg-white',
         )}
         style={{ color: categoryColor }}
@@ -208,35 +210,34 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
       >
         <Icon className="h-4 w-4" strokeWidth={2} />
       </span>
-      <div className="component-body flex min-w-0 flex-1 flex-col justify-center gap-1.5 pl-3">
+      <div className="component-body min-w-0 flex-1 pl-2.5">
         <div
           className={cn(
-            'component-name overflow-hidden text-[13px] font-semibold leading-tight tracking-tight',
+            'component-name truncate text-[13px] font-semibold leading-tight tracking-tight',
             isDark ? 'text-white' : 'text-slate-900',
           )}
           title={component.name}
         >
           {component.name}
         </div>
-        <div className="component-meta flex min-w-0 items-center gap-2">
+        <div className="component-meta mt-0.5 flex min-w-0 items-center gap-1.5">
           <span
             className={cn(
-              'component-type shrink-0 text-[11px] font-medium uppercase tracking-[0.06em]',
+              'component-type truncate text-[10px] font-medium uppercase tracking-[0.08em]',
               isDark ? 'text-zinc-400' : 'text-slate-500',
             )}
           >
             {typeLabel(component.type)}
           </span>
-          {component.technology !== null && component.technology !== undefined ? (
+          {component.technology ? (
             <span
               className={cn(
-                'component-tech overflow-hidden text-ellipsis whitespace-nowrap text-[11px]',
+                'component-tech truncate text-[10px]',
                 isDark ? 'text-zinc-500' : 'text-slate-400',
               )}
               title={component.technology}
             >
-              <span className="pr-1.5 opacity-60">•</span>
-              {component.technology}
+              · {component.technology}
             </span>
           ) : null}
         </div>
@@ -244,7 +245,7 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
 
       {component.assumed ? (
         <span className={cn(
-          'assumed-pill absolute right-2 top-2 rounded-full border border-dashed px-1.5 py-0.5 text-[8px]',
+          'assumed-pill absolute right-2 top-1.5 rounded-full border border-dashed px-1.5 py-0.5 text-[8px]',
           isDark ? 'border-white/20 bg-slate-900/70 text-zinc-300' : 'border-slate-300 bg-white text-slate-500',
         )}>
           assumed
@@ -254,7 +255,7 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
         <span
           className={cn(
             'severity-dot severity-' + severity,
-            'absolute bottom-2 right-2 h-2.5 w-2.5 rounded-full ring-2',
+            'absolute bottom-1.5 right-2 h-2 w-2 rounded-full ring-2',
             isDark ? 'ring-slate-900' : 'ring-white',
             severity === 'invalid' ? 'bg-danger' : 'bg-warn',
           )}

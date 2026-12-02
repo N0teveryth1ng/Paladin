@@ -193,9 +193,9 @@ function CanvasInner({
               cascading: failedSet.has(layoutNode.id) && !killedSet.has(layoutNode.id),
             }
           : { node: layoutNode, theme },
-      width: layoutNode.width,
+      width: Math.max(180, Math.min(220, layoutNode.width)),
       height: layoutNode.height,
-      style: { width: layoutNode.width, height: layoutNode.height },
+      style: { width: Math.max(180, Math.min(220, layoutNode.width)), height: layoutNode.height },
       draggable: !locked,
       selectable: !locked,
       parentId: layoutNode.parentId ?? undefined,
@@ -217,7 +217,7 @@ function CanvasInner({
         target: layoutEdge.to,
         sourceHandle: 's',
         targetHandle: 't',
-        type: crossRegion ? 'step' : 'smoothstep',
+        type: 'smoothstep',
         markerEnd: {
           type: layoutEdge.type === 'sync' ? MarkerType.ArrowClosed : MarkerType.Arrow,
           color: crossRegion ? CROSS_REGION_COLOR : 'var(--edge)',
@@ -404,7 +404,7 @@ function CanvasInner({
         fitView={false}
         attributionPosition="bottom-left"
       >
-        <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#333" />
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#333" />
         {showMinimap ? (
           <MiniMap
             pannable

@@ -75,12 +75,12 @@ export function SidePanel({
 
   return (
     <aside
-      className="absolute right-4 top-16 z-30 w-[300px] overflow-hidden rounded-xl border border-white/10 bg-[#111827]/95 shadow-[0_20px_50px_rgba(0,0,0,0.45)] backdrop-blur"
+      className="absolute right-0 top-0 bottom-0 z-30 w-[320px] overflow-y-auto border-l border-white/10 bg-[#0F172A] shadow-[-20px_0_60px_rgba(0,0,0,0.45)]"
       data-testid="side-panel"
       aria-label="Selection inspector"
       style={{ animation: 'paladin-slide-in 180ms ease-out' }}
     >
-      <style>{`@keyframes paladin-slide-in{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:translateX(0)}}`}</style>
+      <style>{`@keyframes paladin-slide-in{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:translateX(0)}}`}</style>
       <div className="inspector-heading flex items-center justify-between border-b border-white/10 px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
         <span>{selection.kind === 'edge' ? 'Connection' : selection.kind === 'group' ? 'Group' : 'Node Inspector'}</span>
         <button type="button" className="icon-button grid h-6 w-6 place-items-center rounded-md text-zinc-400 transition-colors hover:bg-white/10 hover:text-white" onClick={onClearSelection} aria-label="Close inspector">
@@ -156,14 +156,14 @@ function TelemetryStat({
     ? 'text-red-400 border-red-500/30 bg-red-500/10'
     : tone === 'warn'
       ? 'text-amber-300 border-amber-500/30 bg-amber-500/10'
-      : 'text-zinc-100 border-white/10 bg-white/5';
+      : 'text-cyan-300 border-white/10 bg-white/5';
   return (
-    <div className={`rounded-md border px-2.5 py-2 ${toneClass}`}>
-      <div className="mb-1 flex items-center gap-1.5 text-[10px] uppercase tracking-[0.06em] text-zinc-400">
+    <div className={`rounded-lg border px-3 py-3 ${toneClass}`}>
+      <div className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
         <Icon className="h-3 w-3" aria-hidden="true" />
         {label}
       </div>
-      <div className="text-[12px] font-semibold tabular-nums">{value}</div>
+      <div className="text-2xl font-bold leading-none tabular-nums text-white">{value}</div>
     </div>
   );
 }

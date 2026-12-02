@@ -120,11 +120,11 @@ export function ArchitectureEdge(props: EdgeProps<ArchitectureFlowEdge>) {
           ? { ...style, ...(selected ? { strokeOpacity: 1 } : {}) }
           : { ...style, strokeOpacity: selected ? 1 : 0.5 }}
         className={cn(
-          crossRegion ? 'edge-path' : 'edge-path stroke-fg-faint [stroke-width:2.4px]',
-          crossRegion && 'stroke-[#a855f7]',
+          crossRegion ? 'edge-path' : 'edge-path stroke-fg-muted [stroke-width:2.5px]',
+          crossRegion && 'stroke-[#a855f7] [stroke-width:2.8px]',
           edge.type === 'async' && 'edge-async [stroke-dasharray:7_5]',
           edge.type === 'sync' && 'edge-sync',
-          selected && !crossRegion && 'stroke-accent [stroke-width:3px]',
+          selected && !crossRegion && 'stroke-accent [stroke-width:3.5px]',
         )}
       />
       {data.playback === true ? (
@@ -135,18 +135,20 @@ export function ArchitectureEdge(props: EdgeProps<ArchitectureFlowEdge>) {
       <EdgeLabelRenderer>
         <div
           className={cn(
-            'edge-label absolute flex items-center justify-center gap-1.5 rounded-lg border border-line bg-elevated px-2.5 py-1.5 text-[11px] font-medium text-fg',
-            selected && 'border-accent/50 ring-2 ring-accent/20',
+            'edge-label absolute pointer-events-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium',
+            crossRegion ? 'bg-[#1a1025]/95 text-fuchsia-200' : 'bg-[#0B1220]/95 text-zinc-200',
+            selected && 'ring-1 ring-cyan-400/60',
           )}
           data-edge-id={edge.id}
           style={{
-            width: Math.max(96, edge.labelBox.width),
-            minHeight: Math.max(32, edge.labelBox.height),
             transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+            border: `1px solid ${crossRegion ? 'rgba(168,85,247,0.55)' : 'rgba(255,255,255,0.12)'}`,
+            boxShadow: '0 2px 8px rgba(0,0,0,0.35)',
+            whiteSpace: 'nowrap',
           }}
           title={`${edge.label}${edge.technology !== null ? ` · ${edge.technology}` : ''} · Double-click to focus`}
         >
-          {edge.assumed ? <span className="edge-assumed rounded bg-warn/15 px-1 py-0.5 text-[8px] text-warn">Assumed</span> : null}
+          {edge.assumed ? <span className="edge-assumed rounded bg-amber-500/20 px-1 py-px text-[8px] font-semibold uppercase tracking-[0.04em] text-amber-300">Assumed</span> : null}
           <span className="edge-label-text min-w-0">{edge.displayLabel}</span>
           {severity !== null ? (
             <span
