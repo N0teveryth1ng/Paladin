@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { Activity, CircleDollarSign, History, MessagesSquare, Pause, Pencil, Play, Plus, RefreshCw, ShieldCheck, Skull, Sparkles, Star, Terminal, Trash2, Workflow, X, Zap } from 'lucide-react';
 
 import { Button } from '../components/ui/button';
@@ -1944,15 +1944,14 @@ export default function App() {
 
   return (
     <div
-      className="relative h-screen w-screen overflow-hidden bg-app font-sans text-[13px] text-gray-900 dark:text-white antialiased"
+      className="flex h-screen w-full overflow-hidden bg-gray-100 font-sans text-[13px] text-gray-900 antialiased dark:bg-[#111111] dark:text-white"
       data-theme={theme}
       data-fixture={entry.name}
-      style={{ '--paladin-sidebar-width': sidebarCollapsed ? '3.5rem' : `${sidebarWidth}px` } as CSSProperties}
     >
-      <div className="relative h-full w-full py-2 pr-2 pl-[calc(var(--paladin-sidebar-width)+0.5rem)]">
         <aside
-          className="fixed bottom-0 left-0 top-0 z-40 flex w-[var(--paladin-sidebar-width)] flex-col overflow-hidden border-r border-gray-200 bg-white dark:border-white/10 dark:bg-[#1E1E1E]"
+          className="flex h-full shrink-0 flex-col overflow-hidden border-r border-gray-200 bg-white dark:border-white/10 dark:bg-[#1E1E1E]"
           data-testid="app-sidebar"
+          style={{ width: sidebarCollapsed ? '3.5rem' : `${sidebarWidth}px`, minWidth: sidebarCollapsed ? '3.5rem' : '350px', maxWidth: sidebarCollapsed ? '3.5rem' : '480px' }}
         >
           <div className="shrink-0">
             <Toolbar
@@ -2136,7 +2135,7 @@ export default function App() {
 
         {!sidebarCollapsed ? (
           <div
-            className="absolute bottom-2 left-[calc(var(--paladin-sidebar-width)-2px)] top-2 z-50 w-1 cursor-col-resize bg-transparent transition-colors duration-100 hover:bg-accent/40"
+            className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors duration-100 hover:bg-blue-400/40"
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize chat and canvas"
@@ -2147,7 +2146,7 @@ export default function App() {
           />
         ) : null}
 
-        <main className="canvas-column relative flex h-full w-full flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1E1E1E]" data-theme={theme}>
+        <main className="canvas-column relative m-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#141414]" data-theme={theme}>
           <nav aria-label="Architecture dashboard" data-testid="dashboard-tabs" className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto border-b border-gray-200 bg-white px-3 dark:border-white/10 dark:bg-[#1E1E1E]">
             {DASHBOARD_TABS.map((tab) => {
               const Icon = tab.icon;
@@ -2835,7 +2834,6 @@ export default function App() {
             onDelete={() => selection !== null && deleteSelection(selection)}
           />
         </main>
-      </div>
 
       {templatesOpen ? (
         <div className="modal-overlay fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-5" role="dialog" aria-modal="true" aria-label="Templates and remix" onClick={() => setTemplatesOpen(false)}>
