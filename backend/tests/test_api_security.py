@@ -47,6 +47,8 @@ def test_cors_allows_local_dev_loopback_origins(tmp_path: Path) -> None:
             "http://127.0.0.1:4173",
             "http://localhost:5173",
             "http://localhost:4173",
+            "http://127.0.0.1:6001",
+            "http://localhost:6001",
         ):
             response = client.get("/api/health", headers={"Origin": origin})
             assert response.headers["access-control-allow-origin"] == origin

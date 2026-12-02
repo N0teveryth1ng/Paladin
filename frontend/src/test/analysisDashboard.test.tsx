@@ -186,13 +186,13 @@ describe('analysis dashboard', () => {
     await waitFor(() => expect(screen.getByTestId('simulation-summary')).toBeTruthy());
 
     expect(screen.getByTestId('health-score').textContent).toBe('85%');
-    expect(screen.getByTestId('validation-group-topology').textContent).toContain('Topology Failures');
-    expect(screen.getByTestId('validation-group-security').textContent).toContain('Security Risks');
-    expect(screen.getByTestId('validation-group-performance').textContent).toContain('Performance Bottlenecks');
-    expect(screen.getByTestId('validation-group-data').textContent).toContain('Data Risks');
+    expect(screen.getByTestId('validation-group-topology').textContent).toContain('Topology failures');
+    expect(screen.getByTestId('validation-group-security').textContent).toContain('Security risks');
+    expect(screen.getByTestId('validation-group-performance').textContent).toContain('Performance bottlenecks');
+    expect(screen.getByTestId('validation-group-data').textContent).toContain('Data risks');
     expect(screen.getByTestId('validation-check-1.1').textContent).toContain('Direct storage bypass');
-    expect(screen.getByTestId('validation-check-1.1').textContent).toContain('[critical]');
-    expect(screen.getByTestId('validation-check-1.4').textContent).toContain('[warning]');
+    expect(screen.getByTestId('validation-check-1.1').textContent).toContain('critical');
+    expect(screen.getByTestId('validation-check-1.4').textContent).toContain('warning');
   });
 
   it('shows one topology issue with the exact direct-storage message', async () => {

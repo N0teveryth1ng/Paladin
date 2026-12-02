@@ -24,8 +24,8 @@ export function GroupNode({ data }: NodeProps<GroupFlowNode>) {
   return (
     <div
       className={cn(
-        'group-node relative h-full w-full rounded-lg border backdrop-blur-sm',
-        'bg-white/5 border border-dashed border-white/20 rounded-lg backdrop-blur-sm',
+        'group-node relative h-full w-full rounded-lg border',
+        'bg-active border border-dashed border-line-strong rounded-lg',
         group.assumed && 'assumed border-dashed',
       )}
       data-testid="group-node"
@@ -40,12 +40,12 @@ export function GroupNode({ data }: NodeProps<GroupFlowNode>) {
         minHeight: node.height,
       } as CSSProperties}
     >
-      <div className="group-header flex h-9 items-center gap-2 border-b border-white/[0.07] bg-white/[0.035] px-3.5">
-        <Layers3 className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
-        <span className="group-name overflow-hidden text-[13px] font-semibold text-zinc-200 text-ellipsis whitespace-nowrap" title={group.name}>
+      <div className="group-header flex h-9 items-center gap-2 border-b border-line bg-hover px-3.5">
+        <Layers3 className="h-3.5 w-3.5 shrink-0 text-fg-muted" aria-hidden="true" />
+        <span className="group-name overflow-hidden text-[13px] font-medium text-fg text-ellipsis whitespace-nowrap" title={group.name}>
           {group.name}
         </span>
-        <span className="group-count rounded-full bg-white/[0.07] px-1.5 py-0.5 text-[9px] font-semibold text-zinc-400">
+        <span className="group-count rounded-full bg-active px-1.5 py-0.5 text-[11px] font-medium text-fg-muted">
           {group.members.length}
         </span>
       </div>

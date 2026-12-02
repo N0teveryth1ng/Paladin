@@ -332,6 +332,26 @@ class RunStatus(BaseModel):
     error: ErrorDetail | None = None
 
 
+class SecurityJobAccepted(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: str
+    state: str
+    started_at: str
+    max_wait_seconds: int
+
+
+class SecurityJobStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: str
+    state: str
+    elapsed_ms: int
+    max_wait_seconds: int
+    result: SecurityResult | None = None
+    error: ErrorDetail | None = None
+
+
 class HealthResponse(BaseModel):
     status: str
     model: str

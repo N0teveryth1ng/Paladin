@@ -341,15 +341,15 @@ function CanvasInner({
       data-edge-labels={simplifyEdgeLabels ? 'overview' : 'detail'}
       data-viewport-transform={`translate(${viewport.x},${viewport.y}) scale(${viewport.zoom})`}
     >
-      <div className="canvas-title pointer-events-none absolute left-5 top-5 z-20 flex max-w-[min(440px,calc(100%-40px))] items-center gap-2 overflow-hidden rounded-lg border border-white/10 bg-zinc-950/70 px-2.5 py-1.5 text-[12px] text-zinc-200 shadow-xl backdrop-blur-xl" data-testid="canvas-title">
-        <span className="text-indigo-300" aria-hidden="true">⌑</span>
+      <div className="canvas-title pointer-events-none absolute left-5 top-5 z-20 flex max-w-[min(440px,calc(100%-40px))] items-center gap-2 overflow-hidden rounded-lg border border-line bg-panel px-2.5 py-1.5 text-[12px] text-fg" data-testid="canvas-title">
+        <span className="text-accent" aria-hidden="true">⌑</span>
         <span className="overflow-hidden text-ellipsis whitespace-nowrap">{result.title}</span>
       </div>
       {result.nodes.length === 0 ? (
-        <div className="empty-state pointer-events-none absolute left-1/2 top-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5 text-center text-[13px] text-zinc-500" aria-hidden="true">
-          <span className="empty-mark mb-1 grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-zinc-900/70 text-lg text-indigo-300 backdrop-blur">＋</span>
-          <span className="text-zinc-300">Your canvas is ready</span>
-          <small className="text-[11px] text-zinc-600">Add a box or describe a system below</small>
+        <div className="empty-state pointer-events-none absolute left-1/2 top-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5 text-center text-[13px] text-fg-muted" aria-hidden="true">
+          <span className="empty-mark mb-1 grid h-9 w-9 place-items-center rounded-lg border border-line bg-elevated text-lg text-accent">＋</span>
+          <span className="text-fg-2">Your canvas is ready</span>
+          <small className="text-[11px] text-fg-faint">Add a box or describe a system below</small>
         </div>
       ) : null}
       <ReactFlow
@@ -409,7 +409,7 @@ function CanvasInner({
           <MiniMap
             pannable
             zoomable
-            className="!bottom-[7.5rem] !right-3 !h-28 !w-44 !rounded-xl !border !border-white/10 !bg-zinc-950/90 !shadow-2xl"
+            className="!bottom-[7.5rem] !right-3 !h-28 !w-44 !rounded-lg !border !border-line !bg-elevated !"
             nodeColor={(n) => n.type === 'group' ? 'rgba(129,140,248,.45)' : 'rgba(161,161,170,.35)'}
             maskColor="rgba(0,0,0,.6)"
           />
@@ -437,7 +437,7 @@ function CanvasInner({
             key={control.label}
             type="button"
             onClick={control.onClick}
-            className="rounded-lg border border-white/10 bg-zinc-950/85 px-2.5 py-1.5 text-[10px] font-medium text-zinc-300 shadow-xl backdrop-blur-xl transition-colors hover:border-indigo-400/30 hover:text-white"
+            className="rounded-lg border border-line bg-elevated px-2.5 py-1.5 text-[11px] font-medium text-fg-2 transition-colors hover:border-accent/30 hover:text-fg"
           >
             {control.label}
           </button>
@@ -450,7 +450,7 @@ function CanvasInner({
               key={mode}
               type="button"
               onClick={() => onAlign(mode, selectedIds.filter((id) => result.nodes.some((n) => n.id === id && n.kind === 'component')))}
-              className="rounded-lg border border-white/10 bg-zinc-950/85 px-2.5 py-1.5 text-[10px] font-medium text-zinc-300 shadow-xl backdrop-blur-xl transition-colors hover:border-indigo-400/30 hover:text-white"
+              className="rounded-lg border border-line bg-elevated px-2.5 py-1.5 text-[11px] font-medium text-fg-2 transition-colors hover:border-accent/30 hover:text-fg"
             >
               {mode}
             </button>
@@ -458,7 +458,7 @@ function CanvasInner({
           <button
             type="button"
             onClick={() => onDuplicate(selectedIds.filter((id) => result.nodes.some((n) => n.id === id && n.kind === 'component')))}
-            className="rounded-lg border border-indigo-400/25 bg-indigo-500/15 px-2.5 py-1.5 text-[10px] font-medium text-indigo-200 shadow-xl backdrop-blur-xl transition-colors hover:bg-indigo-500/25"
+            className="rounded-lg border border-accent/25 bg-accent/15 px-2.5 py-1.5 text-[11px] font-medium text-accent transition-colors hover:bg-accent/25"
           >
             Duplicate
           </button>

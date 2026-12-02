@@ -96,10 +96,10 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
   return (
     <div
       className={cn(
-        'component-node group relative flex h-full w-full items-stretch overflow-hidden rounded-lg border text-white shadow-[0_12px_36px_-18px_rgba(0,0,0,0.95)] backdrop-blur-xl transition-all',
-        'bg-zinc-900 border border-zinc-800 rounded-lg text-white text-sm p-4 min-w-[150px]',
+        'component-node group relative flex h-full w-full items-stretch overflow-hidden rounded-lg border text-fg transition-all',
+        'bg-elevated border border-line rounded-lg text-fg text-sm p-4 min-w-[150px]',
         component.assumed && 'assumed border-dashed',
-        data.connectedToSelection && 'connected-to-selection ring-2 ring-indigo-400/70',
+        data.connectedToSelection && 'connected-to-selection ring-2 ring-accent/70',
         cascading && 'telemetry-failed',
       )}
       data-testid="component-node"
@@ -138,31 +138,31 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
         type="target"
         position={Position.Left}
         id="t"
-        className="paladin-handle !h-2 !w-2 !rounded-full !border !border-zinc-950 !bg-indigo-400 opacity-0 transition-opacity group-hover:opacity-100"
+        className="paladin-handle !h-2 !w-2 !rounded-full !border !border-line !bg-accent opacity-0 transition-opacity group-hover:opacity-100"
       />
       <Handle
         type="source"
         position={Position.Right}
         id="s"
-        className="paladin-handle !h-2 !w-2 !rounded-full !border !border-zinc-950 !bg-indigo-400 opacity-0 transition-opacity group-hover:opacity-100"
+        className="paladin-handle !h-2 !w-2 !rounded-full !border !border-line !bg-accent opacity-0 transition-opacity group-hover:opacity-100"
       />
 
       <span
-        className="component-icon grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.05] backdrop-blur"
+        className="component-icon grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-line bg-active"
         style={{ color: accent }}
         aria-hidden="true"
       >
         <Icon className="h-4 w-4" strokeWidth={1.8} />
       </span>
       <div className="component-body flex min-w-0 flex-1 flex-col justify-center gap-2 pl-3">
-        <div className="component-name overflow-hidden text-sm font-semibold leading-tight tracking-tight text-white" title={component.name}>
+        <div className="component-name overflow-hidden text-sm font-medium leading-tight tracking-tight text-fg" title={component.name}>
           {component.name}
         </div>
-        <div className="component-meta flex min-w-0 items-center gap-2 text-xs text-zinc-400">
-          <span className="component-type shrink-0 font-medium capitalize text-zinc-400">{typeLabel(component.type)}</span>
+        <div className="component-meta flex min-w-0 items-center gap-2 text-xs text-fg-muted">
+          <span className="component-type shrink-0 font-medium capitalize text-fg-muted">{typeLabel(component.type)}</span>
           {component.technology !== null && component.technology !== undefined ? (
-            <span className="component-tech overflow-hidden text-ellipsis whitespace-nowrap text-zinc-500" title={component.technology}>
-              <span className="pr-1.5 text-zinc-600">•</span>
+            <span className="component-tech overflow-hidden text-ellipsis whitespace-nowrap text-fg-muted" title={component.technology}>
+              <span className="pr-1.5 text-fg-faint">•</span>
               {component.technology}
             </span>
           ) : null}
@@ -170,7 +170,7 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
       </div>
 
       {component.assumed ? (
-        <span className="assumed-pill absolute right-2 top-2 rounded-full border border-dashed border-zinc-500/60 bg-[var(--paladin-frost-strong)] px-1.5 py-0.5 text-[8px] uppercase tracking-wide text-zinc-400">
+        <span className="assumed-pill absolute right-2 top-2 rounded-full border border-dashed border-line-strong bg-[var(--paladin-frost-strong)] px-1.5 py-0.5 text-[8px] text-fg-muted">
           assumed
         </span>
       ) : null}
@@ -178,8 +178,8 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
         <span
           className={cn(
             'severity-dot severity-' + severity,
-            'absolute bottom-2 right-2 h-2 w-2 rounded-full ring-2 ring-zinc-900',
-            severity === 'invalid' ? 'bg-red-400' : 'bg-amber-400',
+            'absolute bottom-2 right-2 h-2 w-2 rounded-full ring-2 ring-line-strong',
+            severity === 'invalid' ? 'bg-danger' : 'bg-warn',
           )}
           title={`${severity} issue on this component`}
           aria-label={`${severity} issue`}

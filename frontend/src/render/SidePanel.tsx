@@ -16,9 +16,9 @@ const COMPONENT_TYPES: ComponentType[] = [
 ];
 
 const fieldClass =
-  'flex flex-col gap-1.5 text-[10px] font-medium uppercase tracking-wide text-zinc-500';
+  'flex flex-col gap-1.5 text-[11px] font-medium text-fg-muted';
 const controlClass =
-  'h-9 w-full rounded-xl border border-white/10 bg-zinc-950/50 px-3 text-xs text-zinc-100 outline-none transition-colors placeholder:text-zinc-600 focus-visible:border-indigo-400/50 focus-visible:ring-2 focus-visible:ring-indigo-400/15';
+  'h-9 w-full rounded-lg border border-line bg-panel px-3 text-xs text-fg outline-none transition-colors placeholder:text-fg-faint focus-visible:border-accent/50 focus-visible:ring-2 focus-visible:ring-accent/15';
 
 export function SidePanel({
   entry,
@@ -54,13 +54,13 @@ export function SidePanel({
 
   return (
     <aside
-      className="absolute right-4 top-16 z-30 w-[268px] overflow-hidden rounded-xl border border-white/10 bg-zinc-950/80 shadow-2xl backdrop-blur-2xl"
+      className="absolute right-4 top-16 z-30 w-[268px] overflow-hidden rounded-lg border border-line bg-panel"
       data-testid="side-panel"
       aria-label="Selection inspector"
     >
-      <div className="inspector-heading flex items-center justify-between border-b border-white/[0.08] px-3.5 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+      <div className="inspector-heading flex items-center justify-between border-b border-line px-3.5 py-2.5 text-[11px] font-medium text-fg-muted">
         <span>{selection.kind === 'edge' ? 'Connection' : selection.kind === 'group' ? 'Group' : 'Box'}</span>
-        <button type="button" className="icon-button grid h-6 w-6 place-items-center rounded-lg text-zinc-500 transition-colors hover:bg-white/10 hover:text-white" onClick={onClearSelection} aria-label="Close inspector">
+        <button type="button" className="icon-button grid h-6 w-6 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-active hover:text-fg" onClick={onClearSelection} aria-label="Close inspector">
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -77,9 +77,9 @@ export function SidePanel({
 
       {connection ? (
         <div className="inspector-fields flex flex-col gap-3 p-3.5">
-          <div className="connection-endpoints flex items-center gap-2 text-xs text-zinc-300">
+          <div className="connection-endpoints flex items-center gap-2 text-xs text-fg-2">
             {entry.draft.components.find((item) => item.id === connection.from)?.name ?? connection.from}
-            <span aria-hidden="true" className="text-indigo-300">→</span>
+            <span aria-hidden="true" className="text-accent">→</span>
             {entry.draft.components.find((item) => item.id === connection.to)?.name ?? connection.to}
           </div>
           <label className={fieldClass}>Label<Input autoFocus value={connection.label} className={controlClass} onChange={(event) => onChangeConnection(connection.id, { label: event.target.value })} /></label>

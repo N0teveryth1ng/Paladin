@@ -16,8 +16,9 @@ import type {
   CostResult,
   CreateRunResponse,
   GetRunResponse,
+  SecurityJobAccepted,
+  SecurityJobStatus,
   SecurityRequest,
-  SecurityResult,
   SimulationRequest,
   SimulationResult,
   UpdateRunRequest,
@@ -191,7 +192,9 @@ export async function analyzeCost(
   return (await response.json()) as CostResult;
 }
 
-export async function analyzeSecurity(currentArchitecture: ArchitectureDraft): Promise<SecurityResult> {
+export async function startSecurityAnalysis(
+  currentArchitecture: ArchitectureDraft,
+): Promise<SecurityJobAccepted> {
   const body: SecurityRequest = { current_architecture: normalizeDraftForAnalysis(currentArchitecture) };
   const response = await fetch(`${LOCAL_BACKEND_ORIGIN}/api/security`, {
     method: 'POST',
@@ -199,7 +202,16 @@ export async function analyzeSecurity(currentArchitecture: ArchitectureDraft): P
     body: JSON.stringify(body),
   });
   if (!response.ok) throw await readError(response);
-  return (await response.json()) as SecurityResult;
+  return (await response.json()) as SecurityJobAccepted;
+}
+
+export async function getSecurityAnalysis(jobId: string): Promise<SecurityJobStatus> {
+  const response = await fetch(
+    `${LOCAL_BACKEND_ORIGIN}/api/security/${encodeURIComponent(jobId)}`,
+    { method: 'GET' },
+  );
+  if (!response.ok) throw await readError(response);
+  return (await response.json()) as SecurityJobStatus;
 }
 
 export async function getRun(runId: string): Promise<GetRunResponse> {

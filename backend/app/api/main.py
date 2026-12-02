@@ -25,7 +25,7 @@ from app.api.config import (
     startup_check,
 )
 from app.api.draft_sanitizer import sanitize_request_body
-from app.api.analysis import analyze_cost, analyze_security, simulate
+from app.api.analysis import analyze_cost, simulate
 from app.api.assistant import run_assistant
 from app.api.chat import respond_to_chat
 from app.api.generation import RATE_LIMIT_MESSAGE
@@ -41,11 +41,15 @@ from app.api.models import (
     RunRequest,
     RunResult,
     RunStatus,
+    SecurityJobAccepted,
+    SecurityJobStatus,
     SecurityRequest,
+    SecurityResult,
     SimulationRequest,
     UpdateRequest,
 )
 from app.api.runs import Clock, RunInProgress, RunRegistry
+from app.api.security_jobs import SecurityJobRegistry
 from app.eval import constants
 from app.llm.client import LLMTimeoutError, RateLimitedError, TruncatedError, TransportError
 from pydantic import ValidationError as PydanticValidationError
@@ -57,6 +61,8 @@ ALLOWED_ORIGINS = (
     "http://localhost:5173",
     "http://127.0.0.1:4173",
     "http://localhost:4173",
+    "http://127.0.0.1:6001",
+    "http://localhost:6001",
 )
 MAX_BODY_BYTES = 16 * 1024
 MAX_UPDATE_BODY_BYTES = 512 * 1024
@@ -178,6 +184,7 @@ def create_app(
     app.state.bundle = bundle
     app.state.startup_error = startup_error
     app.state.registry = RunRegistry(bundle, clock=clock)
+    app.state.security_jobs = SecurityJobRegistry(clock=clock)
     if selected is not None:
         app.state.health_meta = (
             selected.system_prompt_version,
@@ -425,9 +432,13 @@ def create_app(
             detail = _validation_detail(error)
             logger.warning("cost request validation failed: %s", detail)
             return _error_response(400, "invalid_cost_request", f"Invalid cost request: {detail}")
-        return analyze_cost(payload)
+        try:
+            return await run_in_threadpool(analyze_cost, payload)
+        except Exception as error:
+            logger.exception("cost analysis failed")
+            return _error_response(500, "cost_analysis_failed", f"Cost analysis failed: {error}")
 
-    @app.post("/api/security")
+    @app.post("/api/security", status_code=202)
     async def security_analysis(request: Request):
         try:
             body = json.loads(await request.body())
@@ -441,7 +452,31 @@ def create_app(
             detail = _validation_detail(error)
             logger.warning("security request validation failed: %s", detail)
             return _error_response(400, "invalid_security_request", f"Invalid security request: {detail}")
-        return analyze_security(payload)
+        snapshot = request.app.state.security_jobs.create(payload)
+        return SecurityJobAccepted(
+            job_id=snapshot["job_id"],
+            state=snapshot["state"],
+            started_at=snapshot["started_at"],
+            max_wait_seconds=snapshot["max_wait_seconds"],
+        )
+
+    @app.get("/api/security/{job_id}")
+    def get_security_job(job_id: str, request: Request):
+        snapshot = request.app.state.security_jobs.get(job_id)
+        if snapshot is None:
+            return _error_response(404, "not_found", "security job not found")
+        return SecurityJobStatus(
+            job_id=snapshot["job_id"],
+            state=snapshot["state"],
+            elapsed_ms=snapshot["elapsed_ms"],
+            max_wait_seconds=snapshot["max_wait_seconds"],
+            result=SecurityResult.model_validate(snapshot["result"])
+            if snapshot["result"] is not None
+            else None,
+            error=ErrorDetail.model_validate(snapshot["error"])
+            if snapshot["error"] is not None
+            else None,
+        )
 
     @app.get("/api/runs/{run_id}")
     def get_run(run_id: str, request: Request):

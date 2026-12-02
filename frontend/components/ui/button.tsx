@@ -5,26 +5,26 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 focus-visible:ring-offset-0 disabled:pointer-events-none disabled:opacity-45',
+  'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-[12px] font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60 disabled:pointer-events-none disabled:opacity-40',
   {
     variants: {
       variant: {
         default:
-          'bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-600 text-[var(--color-on-accent)] shadow-[0_0_20px_-4px_rgba(139,92,246,0.75)] hover:brightness-110',
+          'bg-accent text-accent-fg hover:bg-accent-hover',
         secondary:
-          'border border-white/10 bg-white/[0.04] text-zinc-200 hover:bg-white/[0.08] hover:text-white',
-        ghost: 'text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100',
+          'border border-line bg-elevated text-fg-2 hover:border-line-strong hover:text-fg',
+        ghost: 'text-fg-muted hover:bg-hover hover:text-fg',
         outline:
-          'border border-white/12 bg-transparent text-zinc-200 hover:border-white/20 hover:bg-white/[0.05]',
+          'border border-line bg-transparent text-fg-2 hover:bg-hover hover:text-fg',
         destructive:
-          'border border-red-500/25 bg-red-500/10 text-red-300 hover:bg-red-500/20 hover:text-red-200',
+          'border border-line bg-transparent text-danger hover:bg-danger/10',
       },
       size: {
-        default: 'h-9 px-4',
-        sm: 'h-8 px-3',
-        xs: 'h-7 px-2 text-[11px]',
-        icon: 'h-9 w-9 p-0',
-        'icon-sm': 'h-7 w-7 p-0',
+        default: 'h-7 px-3',
+        sm: 'h-7 px-2.5',
+        xs: 'h-6 px-2 text-[11px]',
+        icon: 'h-7 w-7 p-0',
+        'icon-sm': 'h-6 w-6 p-0',
       },
     },
     defaultVariants: { variant: 'secondary', size: 'sm' },

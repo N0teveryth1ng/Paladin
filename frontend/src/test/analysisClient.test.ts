@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiRequestError, analyzeCost, analyzeSecurity, createUpdateRun, runSimulation, sendAssistant } from '../api/client';
+import { ApiRequestError, analyzeCost, createUpdateRun, getSecurityAnalysis, runSimulation, sendAssistant, startSecurityAnalysis } from '../api/client';
 import type { AssistantRequest, SimulationResult } from '../api/types';
 import type { ArchitectureDraft } from '../types/architecture.generated';
 
@@ -162,17 +162,40 @@ describe('analysis client', () => {
     const result = await analyzeCost(DRAFT);
 
     expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:8000/api/cost');
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ current_architecture: DRAFT });
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      current_architecture: DRAFT,
+      peak_rps: 1000,
+      duration_s: 3600,
+      average_payload_size_kb: 1,
+    });
     expect(result).toEqual(COST);
   });
 
-  it('posts the security request to the local route and parses the result', async () => {
-    const fetchMock = stubFetch(SECURITY);
-    const result = await analyzeSecurity(DRAFT);
+  it('starts a security analysis job and polls its status', async () => {
+    const started = { job_id: 'job-1', state: 'queued', started_at: '2026-12-02T00:00:00Z', max_wait_seconds: 30 };
+    const fetchMock = stubFetch(started);
+    const result = await startSecurityAnalysis(DRAFT);
 
     expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:8000/api/security');
+    expect(fetchMock.mock.calls[0][1]?.method).toBe('POST');
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ current_architecture: DRAFT });
-    expect(result).toEqual(SECURITY);
+    expect(result).toEqual(started);
+
+    vi.unstubAllGlobals();
+    const status = {
+      job_id: 'job-1',
+      state: 'succeeded',
+      elapsed_ms: 12,
+      max_wait_seconds: 30,
+      result: SECURITY,
+      error: null,
+    };
+    const pollMock = stubFetch(status);
+    const polled = await getSecurityAnalysis('job-1');
+
+    expect(pollMock.mock.calls[0][0]).toBe('http://127.0.0.1:8000/api/security/job-1');
+    expect(pollMock.mock.calls[0][1]?.method).toBe('GET');
+    expect(polled).toEqual(status);
   });
 
   it('posts the live React Flow canvas snapshot with assistant requests', async () => {
