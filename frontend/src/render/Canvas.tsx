@@ -211,6 +211,7 @@ function CanvasInner({
         const source = nodeById.get(layoutEdge.from);
         const target = nodeById.get(layoutEdge.to);
         const crossRegion = layoutEdge.crossRegion;
+        const edgeColor = crossRegion ? CROSS_REGION_COLOR : (theme === 'dark' ? '#888888' : '#555555');
         return ({
         id: layoutEdge.id,
         source: layoutEdge.from,
@@ -219,18 +220,20 @@ function CanvasInner({
         targetHandle: 't',
         type: 'smoothstep',
         markerEnd: {
-          type: layoutEdge.type === 'sync' ? MarkerType.ArrowClosed : MarkerType.Arrow,
-          color: crossRegion ? CROSS_REGION_COLOR : 'var(--edge)',
+          type: MarkerType.ArrowClosed,
+          color: edgeColor,
+          width: 18,
+          height: 18,
         },
         className: `edge-${layoutEdge.type}${crossRegion ? ' edge-cross-region' : ''}`,
         zIndex: crossRegion ? 2 : 0,
         style: crossRegion
-          ? { stroke: CROSS_REGION_COLOR, strokeWidth: 2, strokeDasharray: '5 5' }
+          ? { stroke: CROSS_REGION_COLOR, strokeWidth: 2.5, strokeDasharray: '5 5', strokeOpacity: 1 }
           : {
-              stroke: 'var(--edge)',
-              strokeOpacity: 0.5,
-              strokeWidth: 1.7,
-              strokeDasharray: layoutEdge.type === 'async' ? '5 4' : undefined,
+              stroke: edgeColor,
+              strokeOpacity: 1,
+              strokeWidth: 2.5,
+              strokeDasharray: layoutEdge.type === 'async' ? '6 4' : undefined,
             },
         data: {
           edge: layoutEdge,
@@ -404,7 +407,7 @@ function CanvasInner({
         fitView={false}
         attributionPosition="bottom-left"
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#333" />
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color={theme === 'dark' ? '#555555' : '#CBD5E1'} />
         {showMinimap ? (
           <MiniMap
             pannable

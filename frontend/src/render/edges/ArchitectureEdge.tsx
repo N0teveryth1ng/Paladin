@@ -116,15 +116,16 @@ export function ArchitectureEdge(props: EdgeProps<ArchitectureFlowEdge>) {
         path={path}
         markerEnd={markerEnd}
         interactionWidth={24}
-        style={crossRegion
-          ? { ...style, ...(selected ? { strokeOpacity: 1 } : {}) }
-          : { ...style, strokeOpacity: selected ? 1 : 0.5 }}
+        style={{
+          ...style,
+          strokeOpacity: 1,
+          strokeWidth: selected ? 3.5 : (typeof style?.strokeWidth === 'number' ? style.strokeWidth : 2.5),
+        }}
         className={cn(
-          crossRegion ? 'edge-path' : 'edge-path stroke-fg-muted [stroke-width:2.5px]',
-          crossRegion && 'stroke-[#a855f7] [stroke-width:2.8px]',
-          edge.type === 'async' && 'edge-async [stroke-dasharray:7_5]',
+          'edge-path',
+          edge.type === 'async' && 'edge-async',
           edge.type === 'sync' && 'edge-sync',
-          selected && !crossRegion && 'stroke-accent [stroke-width:3.5px]',
+          selected && !crossRegion && 'stroke-accent',
         )}
       />
       {data.playback === true ? (

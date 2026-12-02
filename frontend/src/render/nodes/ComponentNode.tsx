@@ -5,7 +5,6 @@ import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 
 import { cn } from '../../../lib/utils';
 import type { LayoutNode } from '../../layout/layoutTypes';
-import type { ComponentType } from '../../types/architecture.generated';
 import type { DisplayIssue } from '../../types/issues';
 import { worstSeverity } from '../../types/issues';
 import { getNodeIcon } from '../iconRegistry';
@@ -24,39 +23,6 @@ export interface ComponentNodeData extends Record<string, unknown> {
 
 export type ComponentFlowNode = Node<ComponentNodeData, 'component'>;
 
-const TYPE_CATEGORY_COLORS: Record<ComponentType, string> = {
-  client: '#60A5FA',
-  api_gateway: '#3B82F6',
-  load_balancer: '#3B82F6',
-  service: '#3B82F6',
-  worker: '#38BDF8',
-  database: '#22C55E',
-  cache: '#34D399',
-  message_queue: '#A855F7',
-  object_storage: '#10B981',
-  cdn: '#06B6D4',
-  auth_provider: '#F59E0B',
-  search_index: '#14B8A6',
-  scheduler: '#F97316',
-  external_service: '#94A3B8',
-  dns: '#22D3EE',
-  waf: '#EF4444',
-  nat_gateway: '#818CF8',
-  vpc_endpoint: '#2DD4BF',
-  serverless_function: '#8B5CF6',
-  container_platform: '#6366F1',
-  stream_platform: '#C084FC',
-  data_warehouse: '#EAB308',
-  notification_service: '#FB7185',
-  observability: '#4ADE80',
-  secrets_manager: '#F43F5E',
-  backup_service: '#84CC16',
-};
-
-function categoryColorFor(type: ComponentType): string {
-  return TYPE_CATEGORY_COLORS[type] ?? '#64748B';
-}
-
 export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
   const { node, issues, theme } = data;
   const component = node.component;
@@ -70,15 +36,14 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
   const killed = data.killed === true;
   const cascading = data.cascading === true || (data.failed === true && !killed);
   const alerted = data.bottleneck === true || cascading;
-  const categoryColor = categoryColorFor(component.type);
   const isDark = theme === 'dark';
 
   return (
     <div
       className={cn(
         'component-node group relative flex h-full w-full min-w-[200px] items-center rounded-lg border px-3 py-3 transition-all duration-150',
-        isDark ? 'bg-[#1E293B] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900',
-        'shadow-[0_8px_24px_rgba(0,0,0,0.22)]',
+        isDark ? 'bg-[#1E1E1E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900',
+        'shadow-md',
         !killed && !alerted && 'hover:-translate-y-0.5 hover:scale-[1.02] hover:border-cyan-400/80 hover:shadow-[0_0_0_1px_rgba(34,211,238,0.45),0_14px_30px_rgba(0,0,0,0.38)]',
         component.assumed && 'assumed border-dashed',
         data.connectedToSelection && 'connected-to-selection ring-2 ring-cyan-400/60',
@@ -101,8 +66,8 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
         height: node.height,
         minWidth: 200,
         minHeight: node.height,
-        borderLeftWidth: 4,
-        borderLeftColor: killed ? '#52525b' : alerted ? '#ef4444' : categoryColor,
+        borderLeftWidth: 1,
+        borderLeftColor: undefined,
         '--component-accent': accent,
         ...(killed ? {
           borderColor: '#27272a',
@@ -122,11 +87,10 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
         type="target"
         position={Position.Left}
         id="t"
-        className="paladin-handle !h-3 !w-3 !rounded-full !border-2"
+        className="paladin-handle !h-3 !w-3 !rounded-full !border-2 !border-white"
         style={{
-          background: categoryColor,
-          borderColor: isDark ? '#0F172A' : '#FFFFFF',
-          boxShadow: `0 0 0 2px ${categoryColor}33`,
+          background: '#9CA3AF',
+          borderColor: '#FFFFFF',
           left: -7,
         }}
       />
@@ -134,11 +98,10 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
         type="source"
         position={Position.Right}
         id="s"
-        className="paladin-handle !h-3 !w-3 !rounded-full !border-2"
+        className="paladin-handle !h-3 !w-3 !rounded-full !border-2 !border-white"
         style={{
-          background: categoryColor,
-          borderColor: isDark ? '#0F172A' : '#FFFFFF',
-          boxShadow: `0 0 0 2px ${categoryColor}33`,
+          background: '#9CA3AF',
+          borderColor: '#FFFFFF',
           right: -7,
         }}
       />
@@ -146,12 +109,11 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
       <div
         className={cn(
           'component-icon grid h-12 w-12 shrink-0 place-items-center rounded-lg border',
-          isDark ? 'bg-[#0F172A] border-white/10' : 'bg-slate-100 border-slate-200',
+          isDark ? 'bg-[#2A2A2A] border-white/10' : 'bg-[#F3F4F6] border-slate-200',
         )}
-        style={{ color: categoryColor }}
         aria-hidden="true"
       >
-        <Icon className="h-8 w-8" size={32} color={categoryColor} />
+        <Icon className="h-8 w-8" size={32} color={isDark ? '#E5E7EB' : '#374151'} />
       </div>
 
       <div className="component-body min-w-0 flex-1 pl-3">
