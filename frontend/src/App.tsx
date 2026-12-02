@@ -1951,7 +1951,7 @@ export default function App() {
     >
       <div className="relative h-full w-full py-2 pr-2 pl-[calc(var(--paladin-sidebar-width)+0.5rem)]">
         <aside
-          className="fixed bottom-0 left-0 top-0 z-40 flex w-[var(--paladin-sidebar-width)] flex-col overflow-hidden bg-app"
+          className="fixed bottom-0 left-0 top-0 z-40 flex w-[var(--paladin-sidebar-width)] flex-col overflow-hidden border-r border-gray-200 bg-white dark:border-white/10 dark:bg-[#1E1E1E]"
           data-testid="app-sidebar"
         >
           <div className="shrink-0">
@@ -1991,11 +1991,11 @@ export default function App() {
           </div>
           {!sidebarCollapsed ? (
             <section id="architecture-chat" className="chat-sidebar flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Architecture chat">
-              <div className="shrink-0 border-b border-line px-4 py-3">
+              <div className="shrink-0 border-b border-gray-200 px-4 py-3 dark:border-white/10">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h1 className="m-0 truncate text-[13px] font-medium text-fg">{committed.layout.title}</h1>
-                    <p className="m-0 mt-0.5 text-[12px] leading-4 text-fg-muted">
+                    <h1 className="m-0 truncate text-[13px] font-semibold text-gray-900 dark:text-white">{committed.layout.title}</h1>
+                    <p className="m-0 mt-0.5 text-[12px] leading-4 text-gray-500 dark:text-zinc-400">
                       {chatBusy ? 'Thinking…' : locked ? 'Working on your design' : chatMessages.length === 0 ? 'Architecture workspace' : 'Conversation'}
                     </p>
                   </div>
@@ -2011,8 +2011,8 @@ export default function App() {
               </div>
 
               {chatHistoryOpen ? (
-                <div className="chat-scrollbar chat-history mx-3 mb-2 max-h-52 overflow-y-auto rounded-lg border border-line bg-hover p-2" aria-label="Chat history">
-                  <div className="chat-history-header mb-2 flex items-center justify-between gap-2 text-[12px] font-medium text-fg">
+                <div className="chat-scrollbar chat-history mx-3 mb-2 max-h-52 overflow-y-auto rounded-lg border border-gray-200 bg-white p-2 shadow-sm dark:border-white/10 dark:bg-[#252525]" aria-label="Chat history">
+                  <div className="chat-history-header mb-2 flex items-center justify-between gap-2 text-[12px] font-medium text-gray-900 dark:text-white">
                     <strong>Chats</strong>
                     <Button type="button" variant="ghost" size="icon-sm" onClick={() => setChatHistoryOpen(false)} aria-label="Close chat history">
                       <X className="h-3.5 w-3.5" />
@@ -2080,20 +2080,20 @@ export default function App() {
               <div ref={chatMessagesRef} className="chat-scrollbar chat-messages flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4" aria-live="polite">
                 {chatMessages.length === 0 ? (
                   <div className="chat-welcome flex items-start gap-2.5">
-                    <span className="assistant-mark mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md bg-active text-[11px] font-medium text-fg-muted" aria-hidden="true">P</span>
-                    <p className="chat-message chat-message-assistant m-0 min-w-0 max-w-full text-[13px] leading-5 text-fg-2">
+                    <span className="assistant-mark mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md bg-gray-200 text-[11px] font-medium text-gray-700 dark:bg-[#333333] dark:text-zinc-200" aria-hidden="true">P</span>
+                    <p className="chat-message chat-message-assistant m-0 min-w-0 max-w-full rounded-lg bg-gray-100 px-3 py-2 text-[13px] leading-5 text-gray-800 dark:bg-[#2A2A2A] dark:text-zinc-100">
                       Describe a system to design. I’ll map its components and connections onto the canvas.
                     </p>
                   </div>
                 ) : (
                   chatMessages.map((message) => message.role === 'user' ? (
-                    <div key={message.id} className="chat-message chat-message-user ml-auto max-w-[85%] rounded-lg bg-active px-3 py-2 text-[13px] leading-5 text-fg">
+                    <div key={message.id} className="chat-message chat-message-user ml-auto max-w-[85%] rounded-lg bg-blue-50 px-3 py-2 text-[13px] leading-5 text-gray-900 dark:bg-blue-900/30 dark:text-white">
                       {message.text}
                     </div>
                   ) : (
                     <div key={message.id} className="chat-response flex items-start gap-2.5">
-                      <span className="assistant-mark mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md bg-active text-[11px] font-medium text-fg-muted" aria-hidden="true">P</span>
-                      <div className="chat-message chat-message-assistant m-0 min-w-0 max-w-full text-[13px] leading-5 text-fg-2">
+                      <span className="assistant-mark mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md bg-gray-200 text-[11px] font-medium text-gray-700 dark:bg-[#333333] dark:text-zinc-200" aria-hidden="true">P</span>
+                      <div className="chat-message chat-message-assistant m-0 min-w-0 max-w-full rounded-lg bg-gray-100 px-3 py-2 text-[13px] leading-5 text-gray-800 dark:bg-[#2A2A2A] dark:text-zinc-100">
                         {message.text}
                         {message.status === 'working' && message.activity === 'design' ? <RunStatus run={pending} error={null} /> : null}
                         {message.status === 'working' && message.activity === 'chat' ? (
@@ -2110,17 +2110,17 @@ export default function App() {
               </div>
 
               {pendingProposal ? (
-                <div className="patch-proposal mx-3 mb-2 rounded-lg border border-accent/25 bg-accent/[0.07] p-3.5 text-[12px] text-fg" role="region" aria-label="Proposed diagram edit">
+                <div className="patch-proposal mx-3 mb-2 rounded-lg border border-gray-200 bg-white p-3.5 text-[12px] text-gray-900 shadow-sm dark:border-white/10 dark:bg-[#252525] dark:text-white" role="region" aria-label="Proposed diagram edit">
                   <div className="patch-proposal-head mb-2 flex items-center justify-between gap-2">
-                    <strong className="font-medium text-fg">Proposed edit</strong>
-                    <span className="text-[11px] text-fg-muted">Review before applying</span>
+                    <strong className="font-semibold text-gray-900 dark:text-white">Proposed edit</strong>
+                    <span className="text-[11px] text-gray-500 dark:text-zinc-400">Review before applying</span>
                   </div>
                   <ul className="chat-scrollbar patch-proposal-list mb-2 max-h-36 overflow-auto pl-4 text-[12px] leading-relaxed text-fg-2">
                     {pendingProposal.summary.map((s, i) => <li key={i}>{s}</li>)}
                   </ul>
                   <div className="patch-proposal-actions flex gap-2">
-                    <Button type="button" variant="default" size="xs" onClick={acceptProposal}>Accept</Button>
-                    <Button type="button" variant="ghost" size="xs" onClick={rejectProposal}>Reject</Button>
+                    <Button type="button" variant="default" size="xs" onClick={acceptProposal} className="rounded-md bg-gray-900 px-3 py-1.5 text-[12px] font-semibold text-white shadow-sm hover:bg-gray-800 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-100">Accept</Button>
+                    <Button type="button" variant="ghost" size="xs" onClick={rejectProposal} className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-gray-700 hover:bg-gray-50 dark:border-white/10 dark:bg-[#252525] dark:text-zinc-200 dark:hover:bg-[#333]">Reject</Button>
                   </div>
                 </div>
               ) : null}
@@ -2359,9 +2359,9 @@ export default function App() {
                       data-testid="fix-bottlenecks"
                       disabled={chatBusy || simulationBusy || locked || !hasFixableIssues}
                       onClick={() => void runRefactorAgent()}
-                      className="mt-4 w-full border-line bg-hover font-medium text-fg hover:bg-active"
+                      className="mt-4 w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-[12px] font-semibold text-gray-900 shadow-sm hover:bg-gray-50 dark:border-white/10 dark:bg-[#252525] dark:text-white dark:hover:bg-[#333]"
                     >
-                      <Zap className="h-3.5 w-3.5 text-warn" aria-hidden="true" />
+                      <Zap className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
                       Fix bottlenecks
                     </Button>
                   ) : null}

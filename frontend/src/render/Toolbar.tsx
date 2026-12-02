@@ -164,8 +164,8 @@ export function Toolbar({
 
   const isPalette = variant === 'palette';
   const paletteCols = collapsed ? 'grid-cols-1' : 'grid-cols-2';
-  const paletteSquareClass = 'h-8 w-8 rounded-md p-0 text-fg-muted transition-colors hover:bg-active hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 focus-visible:ring-offset-0';
-  const microButtonClass = 'h-6 w-6 rounded-md p-0 text-fg-muted transition-colors hover:bg-active hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 focus-visible:ring-offset-0';
+  const paletteSquareClass = 'h-8 w-8 rounded-md border border-transparent p-0 text-gray-600 transition-colors hover:border-gray-200 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400/50 focus-visible:ring-offset-0 dark:text-zinc-300 dark:hover:border-white/10 dark:hover:bg-[#2A2A2A] dark:hover:text-white';
+  const microButtonClass = 'h-6 w-6 rounded-md p-0 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400/50 focus-visible:ring-offset-0 dark:text-zinc-400 dark:hover:bg-[#2A2A2A] dark:hover:text-white';
 
   const toolButton = (name: ToolIconName, testId: string, label: string, onClick?: () => void, disabled = false) => (
     <Button
@@ -186,7 +186,7 @@ export function Toolbar({
   const exportMenuDropdown = exportOpen ? (
     <div
       ref={exportMenu}
-      className="fixed z-[120] flex w-56 flex-col gap-0.5 rounded-lg border border-line bg-elevated p-1.5"
+      className="fixed z-[120] flex w-56 flex-col gap-0.5 rounded-lg border border-gray-200 bg-white p-1.5 shadow-md dark:border-white/10 dark:bg-[#1E1E1E]"
       role="group"
       aria-label="Export or save"
       style={exportMenuStyle}
@@ -201,7 +201,7 @@ export function Toolbar({
       {onDownloadPng ? <ExportItem testId="download-png" label="PNG" hint="High resolution" onClick={onDownloadPng} onSelect={() => setExportOpen(false)} /> : null}
       {onDownloadBundle ? <ExportItem testId="download-bundle" label="JSON+PNG" hint="Design + image" onClick={onDownloadBundle} onSelect={() => setExportOpen(false)} /> : null}
       {onSave ? <ExportItem testId="save-file" label="Save" hint="Local .paladin.json" onClick={onSave} onSelect={() => setExportOpen(false)} /> : null}
-      <div className="mt-1 border-t border-line px-2 py-2 text-[11px] leading-snug text-fg-muted">
+      <div className="mt-1 border-t border-gray-200 px-2 py-2 text-[11px] leading-snug text-gray-500 dark:border-white/10 dark:text-zinc-400">
         Shareable read-only link: coming when hosted sharing is available.
       </div>
     </div>
@@ -238,7 +238,7 @@ export function Toolbar({
       aria-expanded={!collapsed}
       aria-controls="architecture-chat"
       data-testid="sidebar-toggle"
-      className="fixed bottom-4 left-4 z-40 rounded-lg border-line bg-[var(--paladin-frost)]"
+      className="fixed bottom-4 left-4 z-40 rounded-lg border border-gray-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1E1E1E]"
     >
       {collapsed ? <PanelLeftOpen className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}
     </Button>
@@ -252,7 +252,7 @@ export function Toolbar({
           data-testid="toolbar"
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="grid h-6 w-6 place-items-center rounded-lg border border-accent/25 text-[11px] font-medium text-accent">
+            <span className="grid h-6 w-6 place-items-center rounded-md border border-gray-200 bg-gray-50 text-[11px] font-semibold text-gray-900 dark:border-white/10 dark:bg-[#2A2A2A] dark:text-white">
               P
             </span>
             <div className="flex items-center gap-1">
@@ -416,10 +416,10 @@ function ExportItem({ testId, label, hint, onClick, onSelect }: { testId: string
         onClick();
       }}
       data-testid={testId}
-      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs text-fg transition-colors hover:bg-active"
+      className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs text-gray-900 transition-colors hover:bg-gray-100 dark:text-zinc-100 dark:hover:bg-[#2A2A2A]"
     >
       <span className="font-medium">{label}</span>
-      <small className="text-[11px] text-fg-muted">{hint}</small>
+      <small className="text-[11px] text-gray-500 dark:text-zinc-400">{hint}</small>
     </button>
   );
 }

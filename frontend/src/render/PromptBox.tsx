@@ -35,7 +35,7 @@ export function PromptBox({
 
   return (
     <form
-      className="mx-3 mb-3 mt-auto flex items-end gap-2 rounded-lg border border-line bg-elevated p-2 transition-colors duration-100 focus-within:border-line-strong"
+      className="mx-3 mb-3 mt-auto flex items-end gap-2 rounded-lg border border-gray-200 bg-white p-2 shadow-sm transition-colors duration-100 focus-within:border-gray-300 dark:border-white/10 dark:bg-[#252525] dark:focus-within:border-white/20"
       data-testid="prompt-box"
       onSubmit={submit}
     >
@@ -62,7 +62,7 @@ export function PromptBox({
       />
       <div className="flex shrink-0">
         <Button
-          className="h-7 w-7 rounded-md"
+          className="h-8 w-8 rounded-md bg-gray-900 text-white shadow-sm hover:bg-gray-800 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-100"
           type="submit"
           size="icon"
           variant="default"
