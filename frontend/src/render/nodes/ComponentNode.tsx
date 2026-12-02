@@ -79,10 +79,7 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
           background: 'rgba(127,29,29,0.55)',
           boxShadow: '0 0 0 2px rgba(239,68,68,0.75), 0 0 28px rgba(239,68,68,0.35)',
           animation: cascading ? 'paladin-chaos-wave 1.2s ease-in-out infinite' : undefined,
-        } : {
-          background: isDark ? '#1E1E1E' : '#FFFFFF',
-          color: isDark ? '#FFFFFF' : '#111827',
-        }),
+        } : {}),
       } as unknown as CSSProperties}
     >
       {cascading ? <style>{`@keyframes paladin-chaos-wave{0%,100%{box-shadow:0 0 0 2px rgba(239,68,68,.75),0 0 18px rgba(239,68,68,.25)}50%{box-shadow:0 0 0 3px rgba(239,68,68,.95),0 0 32px rgba(239,68,68,.55)}}`}</style> : null}
