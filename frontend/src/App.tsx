@@ -73,16 +73,16 @@ const DASHBOARD_TABS: Array<{ id: DashboardTab; label: string; icon: typeof Work
 ];
 
 const METRIC_TONES: Record<MetricTone, string> = {
-  neutral: 'text-fg',
-  good: 'text-ok',
-  warn: 'text-warn',
-  bad: 'text-danger',
+  neutral: 'text-gray-900 dark:text-white',
+  good: 'text-emerald-600 dark:text-emerald-400',
+  warn: 'text-amber-600 dark:text-amber-400',
+  bad: 'text-red-600 dark:text-red-400',
 };
 
 const SEVERITY_TONES: Record<SecurityFinding['severity'], string> = {
-  critical: 'bg-danger/10 text-danger',
-  warning: 'bg-warn/10 text-warn',
-  info: 'bg-hover text-fg-muted',
+  critical: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
+  warning: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
+  info: 'bg-gray-100 text-gray-700 dark:bg-[#333333] dark:text-zinc-300',
 };
 
 const SEVERITY_ORDER: Record<SecurityFinding['severity'], number> = {
@@ -116,10 +116,10 @@ function PanelCard({ label, meta, children, bodyClassName = 'p-4', className }: 
   className?: string;
 }) {
   return (
-    <section className={cn('rounded-lg border border-line bg-hover', className)}>
-      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
-        <h3 className="m-0 text-[11px] font-medium text-fg-muted">{label}</h3>
-        {meta !== undefined ? <span className="text-[11px] tabular-nums text-fg-faint">{meta}</span> : null}
+    <section className={cn('rounded-lg border border-gray-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1E1E1E]', className)}>
+      <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-2.5 dark:border-white/10">
+        <h3 className="m-0 text-[11px] font-semibold uppercase tracking-[0.04em] text-gray-600 dark:text-zinc-300">{label}</h3>
+        {meta !== undefined ? <span className="text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">{meta}</span> : null}
       </div>
       <div className={bodyClassName}>{children}</div>
     </section>
@@ -128,9 +128,9 @@ function PanelCard({ label, meta, children, bodyClassName = 'p-4', className }: 
 
 function MetricTile({ label, value, tone = 'neutral' }: { label: string; value: string; tone?: MetricTone }) {
   return (
-    <div className="rounded-lg border border-line bg-hover px-3 py-3">
-      <div className="text-[11px] font-medium text-fg-muted">{label}</div>
-      <div className={cn('mt-1.5 text-[18px] font-medium tabular-nums tracking-tight', METRIC_TONES[tone])}>{value}</div>
+    <div className="rounded-lg border border-gray-200 bg-white px-3 py-3 shadow-sm dark:border-white/10 dark:bg-[#1E1E1E]">
+      <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-gray-500 dark:text-zinc-400">{label}</div>
+      <div className={cn('mt-1.5 text-[20px] font-semibold tabular-nums tracking-tight', METRIC_TONES[tone])}>{value}</div>
     </div>
   );
 }
@@ -138,9 +138,9 @@ function MetricTile({ label, value, tone = 'neutral' }: { label: string; value: 
 function UtilizationBar({ utilization }: { utilization: number }) {
   const width = Math.min(100, Math.max(0, utilization * 100));
   return (
-    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-active">
+    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-white/10">
       <div
-        className={cn('h-full rounded-full', utilizationTone(utilization) === 'bad' ? 'bg-danger' : utilizationTone(utilization) === 'warn' ? 'bg-warn' : 'bg-ok')}
+        className={cn('h-full rounded-full', utilizationTone(utilization) === 'bad' ? 'bg-red-500' : utilizationTone(utilization) === 'warn' ? 'bg-amber-500' : 'bg-emerald-500')}
         style={{ width: `${width}%` }}
       />
     </div>
@@ -149,10 +149,10 @@ function UtilizationBar({ utilization }: { utilization: number }) {
 
 function EmptyState({ title, detail }: { title: string; detail: string }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-line bg-hover px-5 py-12 text-center">
-      <span className="h-1.5 w-1.5 rounded-full bg-active" aria-hidden="true" />
-      <p className="m-0 text-[12px] font-medium text-fg-2">{title}</p>
-      <p className="m-0 max-w-sm text-[11px] leading-relaxed text-fg-faint">{detail}</p>
+    <div className="flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-5 py-12 text-center dark:border-white/15 dark:bg-[#252525]">
+      <span className="h-1.5 w-1.5 rounded-full bg-gray-400 dark:bg-zinc-500" aria-hidden="true" />
+      <p className="m-0 text-[12px] font-semibold text-gray-900 dark:text-white">{title}</p>
+      <p className="m-0 max-w-sm text-[11px] leading-relaxed text-gray-500 dark:text-zinc-400">{detail}</p>
     </div>
   );
 }
@@ -180,10 +180,10 @@ function ValidationGroupPanel({ group, checks, hasSimulation }: {
 }) {
   const issues = checks.filter((check) => check.status === 'fail' && group.tiers.includes(check.tier));
   return (
-    <section data-testid={`validation-group-${group.id}`} className="rounded-lg border border-line bg-hover">
-      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
-        <h3 className="m-0 text-[11px] font-medium text-fg-muted">{group.label}</h3>
-        <span className={cn('text-[11px] tabular-nums', issues.length > 0 ? 'text-warn' : 'text-fg-faint')}>
+    <section data-testid={`validation-group-${group.id}`} className="rounded-lg border border-gray-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1E1E1E]">
+      <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-2.5 dark:border-white/10">
+        <h3 className="m-0 text-[11px] font-semibold uppercase tracking-[0.04em] text-gray-600 dark:text-zinc-300">{group.label}</h3>
+        <span className={cn('text-[11px] tabular-nums', issues.length > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-zinc-400')}>
           {hasSimulation ? `${issues.length} ${issues.length === 1 ? 'Issue' : 'Issues'}` : '—'}
         </span>
       </div>
@@ -2147,8 +2147,8 @@ export default function App() {
           />
         ) : null}
 
-        <main className="canvas-column relative flex h-full w-full flex-col overflow-hidden rounded-lg border border-line bg-panel" data-theme={theme}>
-          <nav aria-label="Architecture dashboard" data-testid="dashboard-tabs" className="flex h-10 shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-3">
+        <main className="canvas-column relative flex h-full w-full flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1E1E1E]" data-theme={theme}>
+          <nav aria-label="Architecture dashboard" data-testid="dashboard-tabs" className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto border-b border-gray-200 bg-white px-3 dark:border-white/10 dark:bg-[#1E1E1E]">
             {DASHBOARD_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = dashboardTab === tab.id;
@@ -2160,8 +2160,10 @@ export default function App() {
                   aria-current={active ? 'page' : undefined}
                   onClick={() => selectDashboardTab(tab.id)}
                   className={cn(
-                    'flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60',
-                    active ? 'bg-active text-fg' : 'text-fg-muted hover:bg-hover hover:text-fg',
+                    'flex h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-[12px] font-semibold transition-colors duration-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-400/50',
+                    active
+                      ? 'border-gray-900 text-gray-900 dark:border-white dark:text-white'
+                      : 'border-transparent text-gray-500 hover:text-gray-900 dark:text-zinc-400 dark:hover:text-white',
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -2277,8 +2279,8 @@ export default function App() {
                 <PanelCard label="Stress test parameters" meta="LOAD PROFILE" bodyClassName="flex flex-col gap-4 p-4">
                   <label htmlFor="simulation-peak-rps" className="block">
                     <span className="mb-1.5 flex items-baseline justify-between gap-2">
-                      <span className="text-[11px] font-medium text-fg-2">Peak RPS</span>
-                      <span className="text-[11px] text-fg-faint">req/s</span>
+                      <span className="text-[11px] font-medium text-gray-700 dark:text-zinc-200">Peak RPS</span>
+                      <span className="text-[11px] text-gray-400 dark:text-zinc-500">req/s</span>
                     </span>
                     <Input
                       id="simulation-peak-rps"
@@ -2291,14 +2293,14 @@ export default function App() {
                         const value = Number(event.target.value);
                         setPeakRps(Number.isFinite(value) ? Math.min(10000000, Math.max(1, value)) : 1);
                       }}
-                      className="h-8 w-full border-line bg-hover tabular-nums text-[12px]"
+                      className="h-8 w-full border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] tabular-nums text-[12px]"
                     />
-                    <span className="mt-1.5 block text-[11px] leading-relaxed text-fg-faint">Target sustained request rate for the test.</span>
+                    <span className="mt-1.5 block text-[11px] leading-relaxed text-gray-400 dark:text-zinc-500">Target sustained request rate for the test.</span>
                   </label>
                   <label htmlFor="simulation-duration-s" className="block">
                     <span className="mb-1.5 flex items-baseline justify-between gap-2">
-                      <span className="text-[11px] font-medium text-fg-2">Duration</span>
-                      <span className="text-[11px] text-fg-faint">seconds</span>
+                      <span className="text-[11px] font-medium text-gray-700 dark:text-zinc-200">Duration</span>
+                      <span className="text-[11px] text-gray-400 dark:text-zinc-500">seconds</span>
                     </span>
                     <Input
                       id="simulation-duration-s"
@@ -2311,41 +2313,41 @@ export default function App() {
                         const value = Number(event.target.value);
                         setDurationS(Number.isFinite(value) ? Math.min(86400, Math.max(1, Math.round(value))) : 1);
                       }}
-                      className="h-8 w-full border-line bg-hover tabular-nums text-[12px]"
+                      className="h-8 w-full border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] tabular-nums text-[12px]"
                     />
-                    <span className="mt-1.5 block text-[11px] leading-relaxed text-fg-faint">How long the peak load is applied.</span>
+                    <span className="mt-1.5 block text-[11px] leading-relaxed text-gray-400 dark:text-zinc-500">How long the peak load is applied.</span>
                   </label>
                 </PanelCard>
-                <div className="rounded-lg border border-line bg-hover p-4">
+                <div className="rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] p-4">
                   <div className="flex items-center gap-2">
-                    <span className={cn('h-2 w-2 rounded-full', simulation === null ? 'bg-active' : simulation.ok ? 'bg-ok' : 'bg-danger')} aria-hidden="true" />
+                    <span className={cn('h-2 w-2 rounded-full', simulation === null ? 'bg-gray-100 dark:bg-[#333333]' : simulation.ok ? 'bg-ok' : 'bg-danger')} aria-hidden="true" />
                     <span className={cn('text-[12px] font-medium', METRIC_TONES[simulation === null ? 'neutral' : simulation.ok ? 'good' : 'bad'])}>
                       {simulation === null ? 'Idle' : simulation.ok ? 'Passed' : 'Failed'}
                     </span>
                   </div>
                   {simulation === null ? (
-                    <p className="m-0 mt-3 text-[11px] leading-relaxed text-fg-muted">No simulation has been run for this design.</p>
+                    <p className="m-0 mt-3 text-[11px] leading-relaxed text-gray-500 dark:text-zinc-400">No simulation has been run for this design.</p>
                   ) : (
-                    <p data-testid="simulation-summary" className="m-0 mt-3 text-[11px] leading-relaxed text-fg-muted">
+                    <p data-testid="simulation-summary" className="m-0 mt-3 text-[11px] leading-relaxed text-gray-500 dark:text-zinc-400">
                       {simulation.ok
                         ? `${formatMetric(simulation.peak_rps)} RPS sustained for ${formatMetric(simulation.duration_s)}s · no bottlenecks found.`
                         : `${formatMetric(simulation.bottlenecks.length)} bottlenecks found at ${formatMetric(simulation.peak_rps)} RPS · ${formatMetric(simulation.total_dropped_rps)} RPS dropped.`}
                     </p>
                   )}
-                  <div className="mt-4 rounded-lg border border-line bg-hover p-3">
+                  <div className="mt-4 rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] p-3">
                     <div className="flex items-baseline justify-between gap-3">
-                      <span className="text-[11px] font-medium text-fg-muted">Health score</span>
+                      <span className="text-[11px] font-medium text-gray-500 dark:text-zinc-400">Health score</span>
                       <span data-testid="health-score" className={cn('text-[26px] font-medium tabular-nums tracking-tight', METRIC_TONES[healthTone])}>
                         {healthScore}%
                       </span>
                     </div>
-                    <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-active" aria-hidden="true">
+                    <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-[#333333]" aria-hidden="true">
                       <div
                         className={cn('h-full rounded-full', healthTone === 'bad' ? 'bg-danger' : healthTone === 'warn' ? 'bg-warn' : 'bg-ok')}
                         style={{ width: `${healthScore}%` }}
                       />
                     </div>
-                    <p className="m-0 mt-2 text-[11px] tabular-nums text-fg-faint">
+                    <p className="m-0 mt-2 text-[11px] tabular-nums text-gray-400 dark:text-zinc-500">
                       {simulation?.validation
                         ? `${simulation.validation.critical_passed}/${simulation.validation.critical_total} critical · ${simulation.validation.warning_failed} warning(s)`
                         : 'Validation data unavailable'}
@@ -2387,14 +2389,14 @@ export default function App() {
                   ) : (
                     <ul className="flex flex-col gap-2">
                       {simulation.bottlenecks.map((bottleneck) => (
-                        <li key={bottleneck.component_id} className="rounded-lg border border-line border-l-2 border-l-danger/70 bg-danger/[0.04] px-3 py-2.5">
+                        <li key={bottleneck.component_id} className="rounded-lg border border-gray-200 dark:border-white/10 border-l-2 border-l-danger/70 bg-danger/[0.04] px-3 py-2.5">
                           <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <span className="text-[12px] font-medium text-fg">{bottleneck.component_name}</span>
+                            <span className="text-[12px] font-medium text-gray-900 dark:text-white">{bottleneck.component_name}</span>
                             <span className="text-[11px] tabular-nums text-danger">
                               {utilizationPercent(bottleneck.utilization)}% util · {formatMetric(bottleneck.dropped_rps)} RPS dropped
                             </span>
                           </div>
-                          <p className="m-0 mt-1 text-[11px] leading-relaxed text-fg-muted">{bottleneck.recommendation}</p>
+                          <p className="m-0 mt-1 text-[11px] leading-relaxed text-gray-500 dark:text-zinc-400">{bottleneck.recommendation}</p>
                         </li>
                       ))}
                     </ul>
@@ -2415,10 +2417,10 @@ export default function App() {
                 <PanelCard label="Node loads" meta={simulation === null ? undefined : `${simulation.node_loads.length} nodes`} bodyClassName="p-0">
                   <div className="chat-scrollbar overflow-x-auto">
                     <table className="w-full min-w-[820px] border-collapse text-left">
-                      <thead className="bg-hover">
+                      <thead className="bg-gray-50 dark:bg-[#252525]">
                         <tr>
                           {['Component', 'Load (RPS)', 'Utilization', 'Latency (ms)', 'Replicas', 'Cost/hr'].map((column) => (
-                            <th key={column} className="border-b border-line px-4 py-2 text-[11px] font-medium text-fg-muted">{column}</th>
+                            <th key={column} className="border-b border-gray-200 dark:border-white/10 px-4 py-2 text-[11px] font-medium text-gray-500 dark:text-zinc-400">{column}</th>
                           ))}
                         </tr>
                       </thead>
@@ -2428,31 +2430,31 @@ export default function App() {
                           const queueMs = load.queue_latency_ms ?? 0;
                           const networkMs = load.network_latency_ms ?? 0;
                           return (
-                          <tr key={load.component_id} className="transition-colors hover:bg-hover">
+                          <tr key={load.component_id} className="transition-colors hover:bg-gray-100 dark:hover:bg-[#333333]">
                             <td className="px-4 py-2.5">
-                              <span className="block text-[11px] text-fg">{load.name}</span>
-                              <span className="mt-0.5 block font-mono text-[11px] text-fg-faint">{load.component_id}</span>
+                              <span className="block text-[11px] text-gray-900 dark:text-white">{load.name}</span>
+                              <span className="mt-0.5 block font-mono text-[11px] text-gray-400 dark:text-zinc-500">{load.component_id}</span>
                             </td>
-                            <td className="px-4 py-2.5 text-[11px] tabular-nums text-fg-2">
-                              {formatMetric(load.load_rps)} <span className="text-fg-faint">/ {formatMetric(load.capacity_rps)}</span>
+                            <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-700 dark:text-zinc-200">
+                              {formatMetric(load.load_rps)} <span className="text-gray-400 dark:text-zinc-500">/ {formatMetric(load.capacity_rps)}</span>
                             </td>
                             <td className="px-4 py-2.5">
                               <span className={cn('text-[11px] tabular-nums', METRIC_TONES[utilizationTone(load.utilization)])}>{utilizationPercent(load.utilization)}%</span>
                               <UtilizationBar utilization={load.utilization} />
                             </td>
-                            <td className="px-4 py-2.5 text-[11px] tabular-nums text-fg-2">
+                            <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-700 dark:text-zinc-200">
                               <span className="block">{formatMetric(load.latency_ms, 1)}ms</span>
-                              <span className="mt-0.5 block text-[11px] text-fg-faint">Compute: {formatMetric(computeMs, 1)}ms, Queue: {formatMetric(queueMs, 1)}ms, Network: {formatMetric(networkMs, 1)}ms</span>
+                              <span className="mt-0.5 block text-[11px] text-gray-400 dark:text-zinc-500">Compute: {formatMetric(computeMs, 1)}ms, Queue: {formatMetric(queueMs, 1)}ms, Network: {formatMetric(networkMs, 1)}ms</span>
                             </td>
-                            <td className="px-4 py-2.5 text-[11px] tabular-nums text-fg-muted">{formatMetric(load.replicas)}</td>
-                            <td className="px-4 py-2.5 text-[11px] tabular-nums text-fg-muted">${load.hourly_cost_usd.toFixed(2)}</td>
+                            <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">{formatMetric(load.replicas)}</td>
+                            <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">${load.hourly_cost_usd.toFixed(2)}</td>
                           </tr>
                           );
                         })}
                       </tbody>
                     </table>
                     {simulation !== null && simulation.node_loads.length === 0 ? (
-                      <div className="px-4 py-8 text-center text-[11px] text-fg-faint">No node load data.</div>
+                      <div className="px-4 py-8 text-center text-[11px] text-gray-400 dark:text-zinc-500">No node load data.</div>
                     ) : null}
                   </div>
                 </PanelCard>
@@ -2470,7 +2472,7 @@ export default function App() {
                           data-testid="telemetry-metric-queue"
                           aria-pressed={telemetryMetric === 'queue_depth'}
                           onClick={() => setTelemetryMetric('queue_depth')}
-                          className="border-line bg-hover font-medium text-fg hover:bg-active"
+                          className="border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] font-medium text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-[#3A3A3A]"
                         >
                           Queue depth
                         </Button>
@@ -2481,11 +2483,11 @@ export default function App() {
                           data-testid="telemetry-metric-latency"
                           aria-pressed={telemetryMetric === 'latency_ms'}
                           onClick={() => setTelemetryMetric('latency_ms')}
-                          className="border-line bg-hover font-medium text-fg hover:bg-active"
+                          className="border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] font-medium text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-[#3A3A3A]"
                         >
                           Latency
                         </Button>
-                        <span className="ml-auto text-[11px] text-fg-faint">
+                        <span className="ml-auto text-[11px] text-gray-400 dark:text-zinc-500">
                           Tick {telemetryDisplayTick}
                         </span>
                       </div>
@@ -2494,15 +2496,15 @@ export default function App() {
                           const values = telemetryMetric === 'queue_depth' ? node.queue_depth : node.latency_ms;
                           const current = values[telemetryDisplayTick] ?? values[values.length - 1] ?? 0;
                           return (
-                            <div key={node.component_id} data-testid={`telemetry-node-${node.component_id}`} className="rounded-lg border border-line bg-hover p-3">
+                            <div key={node.component_id} data-testid={`telemetry-node-${node.component_id}`} className="rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] p-3">
                               <div className="flex items-baseline justify-between gap-2">
                                 <div className="min-w-0">
-                                  <span className="block truncate text-[12px] font-medium text-fg">{node.name}</span>
-                                  <span className="mt-0.5 block truncate font-mono text-[11px] text-fg-faint">{node.component_id}</span>
+                                  <span className="block truncate text-[12px] font-medium text-gray-900 dark:text-white">{node.name}</span>
+                                  <span className="mt-0.5 block truncate font-mono text-[11px] text-gray-400 dark:text-zinc-500">{node.component_id}</span>
                                 </div>
-                                <span className="shrink-0 text-[12px] font-medium tabular-nums text-fg">
+                                <span className="shrink-0 text-[12px] font-medium tabular-nums text-gray-900 dark:text-white">
                                   {formatMetric(current, telemetryMetric === 'latency_ms' ? 1 : 0)}
-                                  <span className="ml-1 text-[11px] font-normal text-fg-muted">{telemetryMetric === 'latency_ms' ? 'ms' : 'rps'}</span>
+                                  <span className="ml-1 text-[11px] font-normal text-gray-500 dark:text-zinc-400">{telemetryMetric === 'latency_ms' ? 'ms' : 'rps'}</span>
                                 </span>
                               </div>
                               <div className="mt-2 h-14 w-full" style={{ height: 56 }}>
@@ -2521,23 +2523,23 @@ export default function App() {
                   )}
                 </PanelCard>
 
-                <div className="overflow-hidden rounded-lg border border-line bg-elevated">
-                  <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-                    <Terminal className="h-3.5 w-3.5 text-fg-muted" aria-hidden="true" />
-                    <span className="text-[11px] text-fg-muted">Event stream</span>
-                    <span className="ml-auto text-[11px] tabular-nums text-fg-faint">{simulation?.events.length ?? 0} events</span>
+                <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#1E1E1E]">
+                  <div className="flex items-center gap-2 border-b border-gray-200 dark:border-white/10 px-3 py-2">
+                    <Terminal className="h-3.5 w-3.5 text-gray-500 dark:text-zinc-400" aria-hidden="true" />
+                    <span className="text-[11px] text-gray-500 dark:text-zinc-400">Event stream</span>
+                    <span className="ml-auto text-[11px] tabular-nums text-gray-400 dark:text-zinc-500">{simulation?.events.length ?? 0} events</span>
                   </div>
                   <ol className="chat-scrollbar max-h-56 overflow-auto px-3 py-2 font-mono text-[11px] leading-relaxed">
                     {simulation === null || simulation.events.length === 0 ? (
-                      <li className="text-fg-faint">No events recorded.</li>
+                      <li className="text-gray-400 dark:text-zinc-500">No events recorded.</li>
                     ) : simulation.events.map((event, index) => {
                       const label = event.severity === 'warning' ? 'warn' : event.severity;
                       const tone = event.severity === 'info' ? 'text-accent' : event.severity === 'warning' ? 'text-warn' : 'text-danger';
                       return (
                         <li key={`${event.t_s}-${index}`} className="flex gap-2 whitespace-pre-wrap">
-                          <span className="shrink-0 text-fg-faint">{event.t_s}s</span>
+                          <span className="shrink-0 text-gray-400 dark:text-zinc-500">{event.t_s}s</span>
                           <span className={cn('shrink-0', tone)}>[{label}]</span>
-                          <span className="min-w-0 text-fg-muted">{event.message}</span>
+                          <span className="min-w-0 text-gray-500 dark:text-zinc-400">{event.message}</span>
                         </li>
                       );
                     })}
@@ -2551,10 +2553,10 @@ export default function App() {
             <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="m-0 text-[15px] font-medium tracking-tight text-fg">Chaos engineering</h2>
-                  <p className="mt-1 m-0 text-[11px] text-fg-faint">Inject failures and observe cascading degradation</p>
+                  <h2 className="m-0 text-[15px] font-medium tracking-tight text-gray-900 dark:text-white">Chaos engineering</h2>
+                  <p className="mt-1 m-0 text-[11px] text-gray-400 dark:text-zinc-500">Inject failures and observe cascading degradation</p>
                 </div>
-                <Button type="button" size="xs" variant="secondary" data-testid="run-chaos-simulation" onClick={() => void handleRunSimulation()} disabled={simulationBusy || locked} className="border-line bg-hover font-medium text-fg hover:bg-active">
+                <Button type="button" size="xs" variant="secondary" data-testid="run-chaos-simulation" onClick={() => void handleRunSimulation()} disabled={simulationBusy || locked} className="border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] font-medium text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-[#3A3A3A]">
                   <Activity className="h-3.5 w-3.5" aria-hidden="true" />
                   Run simulation
                 </Button>
@@ -2563,10 +2565,10 @@ export default function App() {
               <PanelCard label="Failure injections" meta={`${entry.draft.components.length} nodes`} bodyClassName="p-0">
                 <div className="chat-scrollbar overflow-x-auto">
                   <table className="w-full min-w-[720px] border-collapse text-left">
-                    <thead className="bg-hover">
+                    <thead className="bg-gray-50 dark:bg-[#252525]">
                       <tr>
                         {['Component', 'Type', 'Kill', 'Latency (ms)'].map((column) => (
-                          <th key={column} className="border-b border-line px-4 py-2 text-[11px] font-medium text-fg-muted">{column}</th>
+                          <th key={column} className="border-b border-gray-200 dark:border-white/10 px-4 py-2 text-[11px] font-medium text-gray-500 dark:text-zinc-400">{column}</th>
                         ))}
                       </tr>
                     </thead>
@@ -2575,12 +2577,12 @@ export default function App() {
                         const killed = chaosKills[component.id] === true;
                         const latency = chaosLatencyMs[component.id] ?? 0;
                         return (
-                          <tr key={component.id} data-testid={`chaos-node-${component.id}`} className={cn('transition-colors hover:bg-hover', killed && 'bg-danger/[0.04]')}>
+                          <tr key={component.id} data-testid={`chaos-node-${component.id}`} className={cn('transition-colors hover:bg-gray-100 dark:hover:bg-[#333333]', killed && 'bg-danger/[0.04]')}>
                             <td className="px-4 py-2.5">
-                              <span className="block text-[11px] text-fg">{component.name}</span>
-                              <span className="mt-0.5 block font-mono text-[11px] text-fg-faint">{component.id}</span>
+                              <span className="block text-[11px] text-gray-900 dark:text-white">{component.name}</span>
+                              <span className="mt-0.5 block font-mono text-[11px] text-gray-400 dark:text-zinc-500">{component.id}</span>
                             </td>
-                            <td className="px-4 py-2.5 text-[11px] text-fg-muted">{component.type}</td>
+                            <td className="px-4 py-2.5 text-[11px] text-gray-500 dark:text-zinc-400">{component.type}</td>
                             <td className="px-4 py-2.5">
                               <button
                                 type="button"
@@ -2589,7 +2591,7 @@ export default function App() {
                                 onClick={() => setChaosKills((prev) => ({ ...prev, [component.id]: !prev[component.id] }))}
                                 className={cn(
                                   'rounded-md border px-2.5 py-1 text-[11px] transition-colors',
-                                  killed ? 'border-danger/40 bg-danger/20 text-danger' : 'border-line bg-hover text-fg-muted hover:bg-active',
+                                  killed ? 'border-danger/40 bg-danger/20 text-danger' : 'border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] text-gray-500 dark:text-zinc-400 hover:bg-gray-200 dark:hover:bg-[#3A3A3A]',
                                 )}
                               >
                                 {killed ? 'Killed' : 'Kill'}
@@ -2606,7 +2608,7 @@ export default function App() {
                                   const value = Number(event.target.value);
                                   setChaosLatencyMs((prev) => ({ ...prev, [component.id]: Number.isFinite(value) ? Math.max(0, value) : 0 }));
                                 }}
-                                className="h-8 w-28 border-line bg-hover tabular-nums text-[12px]"
+                                className="h-8 w-28 border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] tabular-nums text-[12px]"
                                 aria-label={`Latency injection for ${component.name}`}
                               />
                             </td>
@@ -2620,7 +2622,7 @@ export default function App() {
 
               {simulation?.chaos_killed_node_ids && simulation.chaos_killed_node_ids.length > 0 ? (
                 <PanelCard label="Chaos impact" meta={`${simulation.chaos_killed_node_ids.length} killed`} bodyClassName="p-3">
-                  <p className="m-0 text-[11px] leading-relaxed text-fg-muted">
+                  <p className="m-0 text-[11px] leading-relaxed text-gray-500 dark:text-zinc-400">
                     Killed nodes: <span className="font-mono text-danger">{simulation.chaos_killed_node_ids.join(', ')}</span>. Observe cascading failures in Simulation and on the Canvas playback.
                   </p>
                 </PanelCard>
@@ -2632,16 +2634,16 @@ export default function App() {
             <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="m-0 text-[15px] font-medium tracking-tight text-fg">Cost analysis</h2>
-                  <p className="mt-1 m-0 text-[11px] text-fg-faint">Monthly model · {costAnalysis?.currency ?? '—'}</p>
+                  <h2 className="m-0 text-[15px] font-medium tracking-tight text-gray-900 dark:text-white">Cost analysis</h2>
+                  <p className="mt-1 m-0 text-[11px] text-gray-400 dark:text-zinc-500">Monthly model · {costAnalysis?.currency ?? '—'}</p>
                 </div>
-                <Button type="button" size="xs" variant="secondary" data-testid="run-cost" onClick={() => void handleRunCost()} disabled={costBusy || locked} className="border-line bg-hover font-medium text-fg hover:bg-active">
+                <Button type="button" size="xs" variant="secondary" data-testid="run-cost" onClick={() => void handleRunCost()} disabled={costBusy || locked} className="border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] font-medium text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-[#3A3A3A]">
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   Run cost analysis
                 </Button>
               </div>
               {costBusy ? (
-                <div data-testid="cost-status" role="status" className="flex items-center gap-2 px-4 py-2 text-[11px] text-fg-muted">
+                <div data-testid="cost-status" role="status" className="flex items-center gap-2 px-4 py-2 text-[11px] text-gray-500 dark:text-zinc-400">
                   <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
                   <span>{costStatus ?? 'Fetching live AWS prices...'}</span>
                 </div>
@@ -2657,7 +2659,7 @@ export default function App() {
                     <MetricTile label="Total monthly bill" value={`${costAnalysis.currency} ${formatMetric(costAnalysis.total_monthly_bill_usd ?? costAnalysis.monthly_total_usd, 2)}`} />
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <p data-testid="cost-summary" className="m-0 text-[11px] tabular-nums text-fg-muted">
+                    <p data-testid="cost-summary" className="m-0 text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">
                       Currency: {costAnalysis.currency} · Monthly hours: {costAnalysis.monthly_hours} ·
                       Hourly: {costAnalysis.hourly_total_usd} · Monthly: {costAnalysis.monthly_total_usd}
                     </p>
@@ -2667,7 +2669,7 @@ export default function App() {
                         'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px]',
                         costAnalysis.pricing_source === 'live'
                           ? 'border-ok/30 bg-ok/10 text-ok'
-                          : 'border-line-strong bg-active text-fg-muted',
+                          : 'border-gray-300 dark:border-white/20 bg-gray-100 dark:bg-[#333333] text-gray-500 dark:text-zinc-400',
                       )}
                     >
                       {costAnalysis.pricing_source === 'live'
@@ -2677,13 +2679,13 @@ export default function App() {
                   </div>
                   {costAnalysis.items.length > 0 ? (
                     <PanelCard label="Monthly distribution" meta={`${costAnalysis.items.length} components`} bodyClassName="p-4">
-                      <div className="flex h-2 w-full overflow-hidden rounded-full bg-active">
+                      <div className="flex h-2 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-[#333333]">
                         {topCostItems(costAnalysis.items).map((item, index) => {
                           const share = costAnalysis.monthly_total_usd > 0 ? (item.monthly_cost_usd / costAnalysis.monthly_total_usd) * 100 : 0;
                           return (
                             <div
                               key={item.component_id}
-                              className={cn('h-full', index % 2 === 0 ? 'bg-fg-muted' : 'bg-active')}
+                              className={cn('h-full', index % 2 === 0 ? 'bg-gray-700 dark:bg-zinc-300' : 'bg-gray-300 dark:bg-zinc-600')}
                               style={{ width: `${Math.max(0, Math.min(100, share))}%` }}
                               title={`${item.name}: ${formatMetric(share, 1)}%`}
                             />
@@ -2693,8 +2695,8 @@ export default function App() {
                       <div className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
                         {topCostItems(costAnalysis.items).map((item) => (
                           <div key={item.component_id} className="flex items-baseline justify-between gap-3 text-[11px]">
-                            <span className="truncate text-fg-muted">{item.name}</span>
-                            <span className="shrink-0 tabular-nums text-fg-2">
+                            <span className="truncate text-gray-500 dark:text-zinc-400">{item.name}</span>
+                            <span className="shrink-0 tabular-nums text-gray-700 dark:text-zinc-200">
                               {costAnalysis.monthly_total_usd > 0 ? formatMetric((item.monthly_cost_usd / costAnalysis.monthly_total_usd) * 100, 1) : '0.0'}%
                             </span>
                           </div>
@@ -2705,32 +2707,32 @@ export default function App() {
                   <PanelCard label="Cost breakdown" meta={`${costAnalysis.items.length} line items`} bodyClassName="p-0">
                     <div className="chat-scrollbar overflow-x-auto">
                       <table className="w-full min-w-[720px] border-collapse text-left">
-                        <thead className="bg-hover">
+                        <thead className="bg-gray-50 dark:bg-[#252525]">
                           <tr>
                             {['Component', 'Type', 'Replicas', 'Unit', 'Hourly', 'Monthly', 'Basis'].map((column) => (
-                              <th key={column} className="border-b border-line px-4 py-2 text-[11px] font-medium text-fg-muted">{column}</th>
+                              <th key={column} className="border-b border-gray-200 dark:border-white/10 px-4 py-2 text-[11px] font-medium text-gray-500 dark:text-zinc-400">{column}</th>
                             ))}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-line">
                           {costAnalysis.items.map((item) => (
-                            <tr key={item.component_id} className="transition-colors hover:bg-hover">
+                            <tr key={item.component_id} className="transition-colors hover:bg-gray-100 dark:hover:bg-[#333333]">
                               <td className="px-4 py-2.5">
-                                <span className="block text-[11px] text-fg">{item.name}</span>
-                                <span className="mt-0.5 block font-mono text-[11px] text-fg-faint">{item.component_id}</span>
+                                <span className="block text-[11px] text-gray-900 dark:text-white">{item.name}</span>
+                                <span className="mt-0.5 block font-mono text-[11px] text-gray-400 dark:text-zinc-500">{item.component_id}</span>
                               </td>
-                              <td className="px-4 py-2.5 text-[11px] text-fg-muted">{item.type}</td>
-                              <td className="px-4 py-2.5 text-[11px] tabular-nums text-fg-muted">{item.replicas}</td>
-                              <td className="px-4 py-2.5 text-[11px] tabular-nums text-fg-muted">{item.unit_cost_usd}</td>
-                              <td className="px-4 py-2.5 text-[11px] tabular-nums text-fg-muted">{item.hourly_cost_usd}</td>
-                              <td className="px-4 py-2.5 text-[11px] tabular-nums text-fg">{item.monthly_cost_usd}</td>
-                              <td className="px-4 py-2.5 text-[11px] text-fg-muted">{item.basis}</td>
+                              <td className="px-4 py-2.5 text-[11px] text-gray-500 dark:text-zinc-400">{item.type}</td>
+                              <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">{item.replicas}</td>
+                              <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">{item.unit_cost_usd}</td>
+                              <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">{item.hourly_cost_usd}</td>
+                              <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-900 dark:text-white">{item.monthly_cost_usd}</td>
+                              <td className="px-4 py-2.5 text-[11px] text-gray-500 dark:text-zinc-400">{item.basis}</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                       {costAnalysis.items.length === 0 ? (
-                        <div className="px-4 py-8 text-center text-[11px] text-fg-faint">No cost items.</div>
+                        <div className="px-4 py-8 text-center text-[11px] text-gray-400 dark:text-zinc-500">No cost items.</div>
                       ) : null}
                     </div>
                   </PanelCard>
@@ -2743,16 +2745,16 @@ export default function App() {
             <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="m-0 text-[15px] font-medium tracking-tight text-fg">Security analysis</h2>
-                  <p className="mt-1 m-0 text-[11px] text-fg-faint">Static review · design draft</p>
+                  <h2 className="m-0 text-[15px] font-medium tracking-tight text-gray-900 dark:text-white">Security analysis</h2>
+                  <p className="mt-1 m-0 text-[11px] text-gray-400 dark:text-zinc-500">Static review · design draft</p>
                 </div>
-                <Button type="button" size="xs" variant="secondary" data-testid="run-security" onClick={() => void handleRunSecurity()} disabled={securityBusy || locked} className="border-line bg-hover font-medium text-fg hover:bg-active">
+                <Button type="button" size="xs" variant="secondary" data-testid="run-security" onClick={() => void handleRunSecurity()} disabled={securityBusy || locked} className="border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] font-medium text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-[#3A3A3A]">
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   Run security analysis
                 </Button>
               </div>
               {securityBusy ? (
-                <div data-testid="security-status" role="status" className="flex items-center gap-2 px-4 py-2 text-[11px] text-fg-muted">
+                <div data-testid="security-status" role="status" className="flex items-center gap-2 px-4 py-2 text-[11px] text-gray-500 dark:text-zinc-400">
                   <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
                   <span>{securityStatus ?? 'Scanning graph for vulnerabilities...'}</span>
                 </div>
@@ -2767,7 +2769,7 @@ export default function App() {
                     <MetricTile label="Critical" value={formatMetric(securityAnalysis.findings.filter((finding) => finding.severity === 'critical').length)} tone={securityAnalysis.findings.some((finding) => finding.severity === 'critical') ? 'bad' : 'neutral'} />
                     <MetricTile label="Warnings" value={formatMetric(securityAnalysis.findings.filter((finding) => finding.severity === 'warning').length)} tone={securityAnalysis.findings.some((finding) => finding.severity === 'warning') ? 'warn' : 'neutral'} />
                   </div>
-                  <p data-testid="security-summary" className="m-0 font-mono text-[11px] text-fg-muted">
+                  <p data-testid="security-summary" className="m-0 font-mono text-[11px] text-gray-500 dark:text-zinc-400">
                     Result: {securityAnalysis.passed ? 'passed' : 'findings to review'}
                   </p>
                   {securityAnalysis.findings.length === 0 ? (
@@ -2787,25 +2789,25 @@ export default function App() {
                         return (
                           <section key={group.id} aria-label={group.label} className="flex flex-col gap-3">
                             <div className="flex items-center justify-between gap-2">
-                              <h3 className="m-0 text-[11px] font-medium text-fg-muted">{group.label}</h3>
-                              <span className="font-mono text-[11px] text-fg-faint">{formatMetric(findings.length)} finding{findings.length === 1 ? '' : 's'}</span>
+                              <h3 className="m-0 text-[11px] font-medium text-gray-500 dark:text-zinc-400">{group.label}</h3>
+                              <span className="font-mono text-[11px] text-gray-400 dark:text-zinc-500">{formatMetric(findings.length)} finding{findings.length === 1 ? '' : 's'}</span>
                             </div>
                             {findings.length === 0 ? (
-                              <div className="rounded-lg border border-line bg-hover px-3 py-2.5 text-[11px] text-fg-muted">No findings in this category.</div>
+                              <div className="rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] px-3 py-2.5 text-[11px] text-gray-500 dark:text-zinc-400">No findings in this category.</div>
                             ) : (
                               <ul className="flex flex-col gap-3">
                                 {findings.map((finding, index) => (
-                                  <li key={`${finding.rule}-${finding.component_id ?? finding.connection_id ?? index}`} className="rounded-lg border border-line bg-hover p-4">
-                                    <p className="m-0 text-[11px] leading-relaxed text-fg-muted">
+                                  <li key={`${finding.rule}-${finding.component_id ?? finding.connection_id ?? index}`} className="rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] p-4">
+                                    <p className="m-0 text-[11px] leading-relaxed text-gray-500 dark:text-zinc-400">
                                       <SeverityChip severity={finding.severity} />{' '}
-                                      <span className="font-medium text-fg">{finding.title}</span>{' '}
-                                      <span className="font-mono text-fg-faint">({finding.rule}):</span>{' '}
+                                      <span className="font-medium text-gray-900 dark:text-white">{finding.title}</span>{' '}
+                                      <span className="font-mono text-gray-400 dark:text-zinc-500">({finding.rule}):</span>{' '}
                                       {finding.message} {finding.recommendation}
                                     </p>
                                     {finding.component_id !== null || finding.connection_id !== null ? (
-                                      <div className="mt-2.5 flex flex-wrap gap-1.5 font-mono text-[11px] text-fg-faint">
-                                        {finding.component_id !== null ? <span className="rounded border border-line bg-hover px-1.5 py-0.5">{finding.component_id}</span> : null}
-                                        {finding.connection_id !== null ? <span className="rounded border border-line bg-hover px-1.5 py-0.5">{finding.connection_id}</span> : null}
+                                      <div className="mt-2.5 flex flex-wrap gap-1.5 font-mono text-[11px] text-gray-400 dark:text-zinc-500">
+                                        {finding.component_id !== null ? <span className="rounded border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] px-1.5 py-0.5">{finding.component_id}</span> : null}
+                                        {finding.connection_id !== null ? <span className="rounded border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] px-1.5 py-0.5">{finding.connection_id}</span> : null}
                                       </div>
                                     ) : null}
                                   </li>
@@ -2837,26 +2839,26 @@ export default function App() {
 
       {templatesOpen ? (
         <div className="modal-overlay fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-5" role="dialog" aria-modal="true" aria-label="Templates and remix" onClick={() => setTemplatesOpen(false)}>
-          <div className="modal-panel max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-line bg-elevated p-5" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-panel max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#1E1E1E] p-5" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head mb-4 flex items-center justify-between gap-3">
-              <h2 className="m-0 text-[15px] font-medium text-fg">Templates &amp; Remix</h2>
+              <h2 className="m-0 text-[15px] font-medium text-gray-900 dark:text-white">Templates &amp; Remix</h2>
               <Button type="button" variant="ghost" size="icon-sm" onClick={() => setTemplatesOpen(false)} aria-label="Close templates"><X className="h-3.5 w-3.5" /></Button>
             </div>
-            <p className="m-0 text-[12px] text-fg-muted">Start from a template or remix the current design.</p>
+            <p className="m-0 text-[12px] text-gray-500 dark:text-zinc-400">Start from a template or remix the current design.</p>
             <div className="modal-grid mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {DESIGN_TEMPLATES.map((t) => (
-                <button key={t.id} type="button" className="modal-card rounded-lg border border-line bg-hover p-3.5 text-left transition-colors hover:border-accent/35 hover:bg-accent/[0.07]" onClick={() => applyTemplatePrompt(t.prompt)}>
-                  <h3 className="m-0 text-[13px] font-medium text-fg">{t.name}</h3>
-                  <p className="mt-1 m-0 text-[11px] leading-relaxed text-fg-muted">{t.description}</p>
+                <button key={t.id} type="button" className="modal-card rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] p-3.5 text-left transition-colors hover:border-accent/35 hover:bg-accent/[0.07]" onClick={() => applyTemplatePrompt(t.prompt)}>
+                  <h3 className="m-0 text-[13px] font-medium text-gray-900 dark:text-white">{t.name}</h3>
+                  <p className="mt-1 m-0 text-[11px] leading-relaxed text-gray-500 dark:text-zinc-400">{t.description}</p>
                 </button>
               ))}
             </div>
-            <h3 className="mb-2 mt-5 text-[13px] font-medium text-fg">Remix current design</h3>
+            <h3 className="mb-2 mt-5 text-[13px] font-medium text-gray-900 dark:text-white">Remix current design</h3>
             <div className="modal-grid grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {REMIX_ACTIONS.map((r) => (
-                <button key={r.id} type="button" className="modal-card rounded-lg border border-line bg-hover p-3.5 text-left transition-colors hover:border-accent/35 hover:bg-accent/[0.07] disabled:opacity-40" onClick={() => applyTemplatePrompt(r.prompt)} disabled={entry.draft.components.length === 0}>
-                  <h3 className="m-0 text-[13px] font-medium text-fg">{r.label}</h3>
-                  <p className="mt-1 m-0 text-[11px] leading-relaxed text-fg-muted">Apply as an AI-assisted design update.</p>
+                <button key={r.id} type="button" className="modal-card rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] p-3.5 text-left transition-colors hover:border-accent/35 hover:bg-accent/[0.07] disabled:opacity-40" onClick={() => applyTemplatePrompt(r.prompt)} disabled={entry.draft.components.length === 0}>
+                  <h3 className="m-0 text-[13px] font-medium text-gray-900 dark:text-white">{r.label}</h3>
+                  <p className="mt-1 m-0 text-[11px] leading-relaxed text-gray-500 dark:text-zinc-400">Apply as an AI-assisted design update.</p>
                 </button>
               ))}
             </div>
@@ -2866,14 +2868,14 @@ export default function App() {
 
       {importOpen ? (
         <div className="modal-overlay fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-5" role="dialog" aria-modal="true" aria-label="Import source" onClick={() => setImportOpen(false)}>
-          <div className="modal-panel max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-line bg-elevated p-5" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-panel max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#1E1E1E] p-5" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head mb-4 flex items-center justify-between gap-3">
-              <h2 className="m-0 text-[15px] font-medium text-fg">Generate from source</h2>
+              <h2 className="m-0 text-[15px] font-medium text-gray-900 dark:text-white">Generate from source</h2>
               <Button type="button" variant="ghost" size="icon-sm" onClick={() => setImportOpen(false)} aria-label="Close import"><X className="h-3.5 w-3.5" /></Button>
             </div>
-            <p className="m-0 text-[12px] text-fg-muted">Paste README, OpenAPI, Terraform, docker-compose, or a repo tree. Paladin will generate an editable typed diagram.</p>
+            <p className="m-0 text-[12px] text-gray-500 dark:text-zinc-400">Paste README, OpenAPI, Terraform, docker-compose, or a repo tree. Paladin will generate an editable typed diagram.</p>
             <div className="mb-3 mt-4 flex gap-2">
-              <select className="modal-select h-9 rounded-lg border border-line bg-elevated px-3 text-xs text-fg outline-none focus-visible:border-accent/50" value={importKind} onChange={(e) => setImportKind(e.target.value as any)}>
+              <select className="modal-select h-9 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#1E1E1E] px-3 text-xs text-gray-900 dark:text-white outline-none focus-visible:border-accent/50" value={importKind} onChange={(e) => setImportKind(e.target.value as any)}>
                 <option value="readme">README</option>
                 <option value="openapi">OpenAPI</option>
                 <option value="terraform">Terraform</option>
@@ -2893,23 +2895,23 @@ export default function App() {
 
       {historyOpen ? (
         <div className="modal-overlay fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-5" role="dialog" aria-modal="true" aria-label="Version history" onClick={() => setHistoryOpen(false)}>
-          <div className="modal-panel max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-line bg-elevated p-5" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-panel max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#1E1E1E] p-5" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head mb-4 flex items-center justify-between gap-3">
-              <h2 className="m-0 flex items-center gap-2 text-[15px] font-medium text-fg"><History className="h-4 w-4 text-accent" /> Version history / checkpoints</h2>
+              <h2 className="m-0 flex items-center gap-2 text-[15px] font-medium text-gray-900 dark:text-white"><History className="h-4 w-4 text-accent" /> Version history / checkpoints</h2>
               <Button type="button" variant="ghost" size="icon-sm" onClick={() => setHistoryOpen(false)} aria-label="Close history"><X className="h-3.5 w-3.5" /></Button>
             </div>
-            <p className="m-0 text-[12px] text-fg-muted">Local checkpoints for the current design. Restore creates an undo point.</p>
+            <p className="m-0 text-[12px] text-gray-500 dark:text-zinc-400">Local checkpoints for the current design. Restore creates an undo point.</p>
             <div className="modal-actions mb-3 mt-4 flex flex-wrap gap-2">
               <Button type="button" variant="secondary" onClick={createCheckpoint}>Save checkpoint</Button>
             </div>
             <div className="modal-list flex flex-col gap-2">
               {checkpoints.length === 0 ? (
-                <div className="text-[12px] text-fg-faint">No checkpoints yet.</div>
+                <div className="text-[12px] text-gray-400 dark:text-zinc-500">No checkpoints yet.</div>
               ) : checkpoints.map((cp) => (
-                <div key={cp.id} className="modal-list-item flex items-center justify-between gap-3 rounded-lg border border-line bg-hover p-3">
+                <div key={cp.id} className="modal-list-item flex items-center justify-between gap-3 rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] p-3">
                   <div className="min-w-0">
-                    <strong className="block truncate text-[12px] font-medium text-fg">{cp.name}</strong>
-                    <small className="mt-0.5 block text-[11px] text-fg-faint">{new Date(cp.createdAt).toLocaleString()} · {cp.draft.components.length} components</small>
+                    <strong className="block truncate text-[12px] font-medium text-gray-900 dark:text-white">{cp.name}</strong>
+                    <small className="mt-0.5 block text-[11px] text-gray-400 dark:text-zinc-500">{new Date(cp.createdAt).toLocaleString()} · {cp.draft.components.length} components</small>
                   </div>
                   <div className="flex shrink-0 gap-1.5">
                     <Button type="button" variant="ghost" size="xs" onClick={() => restoreCheckpoint(cp.id)}>Restore</Button>
