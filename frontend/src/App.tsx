@@ -2825,6 +2825,7 @@ export default function App() {
           <SidePanel
             entry={entry}
             selection={selection}
+            simulation={simulation}
             onChangeComponent={updateComponent}
             onChangeConnection={updateConnection}
             onChangeGroup={updateGroup}
