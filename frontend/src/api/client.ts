@@ -16,6 +16,7 @@ import type {
   CostResult,
   CreateRunResponse,
   GetRunResponse,
+  PatchOperation,
   SecurityJobAccepted,
   SecurityJobStatus,
   SecurityRequest,
@@ -121,6 +122,47 @@ export class AssistantJsonParseError extends Error {
   }
 }
 
+function unwrapAssistantResponse(value: unknown, depth = 0): AssistantResponse | null {
+  if (depth > 2 || value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const kind = record.kind;
+  if (kind !== 'chat' && kind !== 'small_edit' && kind !== 'major_redesign' && kind !== 'review') return null;
+  const operations = Array.isArray(record.operations) ? (record.operations as PatchOperation[]) : [];
+  const reply = typeof record.reply === 'string' ? record.reply : '';
+  const redesignPrompt =
+    typeof record.redesign_prompt === 'string'
+      ? record.redesign_prompt
+      : typeof (record as any).redesignPrompt === 'string'
+        ? (record as any).redesignPrompt
+        : null;
+  return {
+    kind,
+    reply,
+    operations,
+    redesign_prompt: redesignPrompt,
+  };
+}
+
+function recoverNestedAssistantResponse(parsed: AssistantResponse): AssistantResponse {
+  if (parsed.kind !== 'chat') return parsed;
+  if (Array.isArray(parsed.operations) && parsed.operations.length > 0) return parsed;
+  if (typeof parsed.redesign_prompt === 'string' && parsed.redesign_prompt.trim()) return parsed;
+  const reply = parsed.reply?.trim();
+  if (!reply || !(reply.startsWith('{') && reply.endsWith('}'))) return parsed;
+  try {
+    const inner = JSON.parse(reply) as unknown;
+    const recovered = unwrapAssistantResponse(inner);
+    if (!recovered) return parsed;
+    // Only recover if inner carries actionable structure or is a meaningful non-chat response.
+    if (recovered.kind !== 'chat') return recovered;
+    if (recovered.operations.length > 0) return recovered;
+    if (typeof recovered.redesign_prompt === 'string' && recovered.redesign_prompt.trim()) return recovered;
+    return parsed;
+  } catch {
+    return parsed;
+  }
+}
+
 export async function sendAssistant(request: AssistantRequest): Promise<AssistantResponse> {
   const response = await fetch(`${LOCAL_BACKEND_ORIGIN}/api/assist`, {
     method: 'POST',
@@ -136,17 +178,18 @@ export async function sendAssistant(request: AssistantRequest): Promise<Assistan
     console.error('[assist] invalid JSON response', raw, cause);
     throw new AssistantJsonParseError(raw);
   }
-  const nodes = (parsed as any).nodes;
-  const ops = (parsed as any).operations;
+  const recovered = recoverNestedAssistantResponse(parsed as AssistantResponse);
+  const nodes = (recovered as any).nodes ?? (parsed as any).nodes;
+  const ops = (recovered as any).operations;
   const hasNodes = Array.isArray(nodes) ? nodes.length > 0 : false;
   const hasOps = Array.isArray(ops) ? ops.length > 0 : false;
-  if (!hasNodes && !hasOps && parsed.kind !== 'chat' && parsed.kind !== 'major_redesign') {
+  if (!hasNodes && !hasOps && recovered.kind !== 'chat' && recovered.kind !== 'major_redesign') {
     console.error('[assist] nodes/operations missing or empty', raw);
   }
   if (Array.isArray(nodes) && nodes.length === 0) {
     console.error('[assist] nodes array is empty', raw);
   }
-  return parsed as AssistantResponse;
+  return recovered;
 }
 
 export async function runSimulation(
