@@ -35,14 +35,14 @@ export function PromptBox({
 
   return (
     <form
-      className="mt-auto rounded-xl border border-white/10 bg-zinc-900/50 p-2 shadow-[0_10px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl transition-colors focus-within:border-indigo-400/40"
+      className="mx-3 mb-3 mt-auto flex items-end gap-2 rounded-lg border border-line bg-elevated p-2 transition-colors duration-100 focus-within:border-line-strong"
       data-testid="prompt-box"
       onSubmit={submit}
     >
       <Textarea
         ref={inputRef}
         id="run-prompt"
-        className="min-h-9 max-h-28 border-0 bg-transparent px-2 py-1 text-sm shadow-none focus-visible:border-0 focus-visible:ring-0"
+        className="min-h-7 max-h-28 flex-1 border-0 bg-transparent px-1.5 py-1 text-[13px] leading-5 shadow-none focus-visible:border-0 focus-visible:ring-0"
         data-testid="prompt-input"
         value={value}
         placeholder="Describe a system to design…"
@@ -60,9 +60,9 @@ export function PromptBox({
           }
         }}
       />
-      <div className="flex justify-end pt-1">
+      <div className="flex shrink-0">
         <Button
-          className="h-9 w-9 rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-600 text-[var(--color-on-accent)] shadow-[0_0_22px_-4px_rgba(139,92,246,0.9)] hover:brightness-110"
+          className="h-7 w-7 rounded-md"
           type="submit"
           size="icon"
           variant="default"

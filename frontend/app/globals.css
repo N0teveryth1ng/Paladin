@@ -1,5 +1,66 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-app: var(--app);
+  --color-panel: var(--panel);
+  --color-elevated: var(--elevated);
+  --color-hover: var(--hover);
+  --color-active: var(--active);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-faint: var(--fg-faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.3);
+}
+
+:root {
+  --app: #0a0a0b;
+  --panel: #0f1011;
+  --elevated: #161719;
+  --hover: rgb(255 255 255 / 0.04);
+  --active: rgb(255 255 255 / 0.07);
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.14);
+  --fg: #f7f8f8;
+  --fg-2: #d0d6e0;
+  --fg-muted: #8a8f98;
+  --fg-faint: #62666d;
+  --accent: #5e6ad2;
+  --accent-hover: #6e79d6;
+  --accent-fg: #ffffff;
+  --ok: #4cb782;
+  --warn: #e5a43b;
+  --danger: #eb5757;
+}
+
+[data-theme="light"] {
+  --app: #f4f5f6;
+  --panel: #ffffff;
+  --elevated: #ffffff;
+  --hover: rgb(0 0 0 / 0.04);
+  --active: rgb(0 0 0 / 0.07);
+  --line: rgb(0 0 0 / 0.08);
+  --line-strong: rgb(0 0 0 / 0.14);
+  --fg: #1b1c1e;
+  --fg-2: #3c3e43;
+  --fg-muted: #6b6f76;
+  --fg-faint: #9a9ea6;
+  --accent: #5e6ad2;
+  --accent-hover: #4f5bc4;
+  --accent-fg: #ffffff;
+  --ok: #2f9e6e;
+  --warn: #b87a12;
+  --danger: #d33f3f;
+}
+
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -16,11 +77,11 @@
 @layer utilities {
   .chat-scrollbar {
     scrollbar-width: thin;
-    scrollbar-color: color-mix(in oklab, var(--color-zinc-600) 50%, transparent) transparent;
+    scrollbar-color: color-mix(in oklab, var(--line-strong) 50%, transparent) transparent;
   }
 
   .chat-scrollbar:hover {
-    scrollbar-color: var(--color-zinc-600) transparent;
+    scrollbar-color: var(--line-strong) transparent;
   }
 
   .chat-scrollbar::-webkit-scrollbar {
@@ -33,12 +94,12 @@
   }
 
   .chat-scrollbar::-webkit-scrollbar-thumb {
-    background-color: color-mix(in oklab, var(--color-zinc-600) 50%, transparent);
+    background-color: color-mix(in oklab, var(--line-strong) 50%, transparent);
     border-radius: 9999px;
   }
 
   .chat-scrollbar:hover::-webkit-scrollbar-thumb {
-    background-color: var(--color-zinc-600);
+    background-color: var(--line-strong);
   }
 }
 
@@ -83,4 +144,8 @@
   .telemetry-failed {
     animation: none;
   }
+}
+
+::selection {
+  background: rgb(94 106 210 / 0.35);
 }

@@ -231,7 +231,7 @@ export interface CostResult {
   storage_monthly_usd?: number;
   data_transfer_monthly_usd?: number;
   total_monthly_bill_usd?: number;
-  pricing_source?: "live" | "cached" | "offline";
+  pricing_source?: "live" | "cached" | "offline" | "test";
   pricing_updated_at?: string | null;
   items: CostItem[];
 }
@@ -254,6 +254,22 @@ export interface SecurityFinding {
 export interface SecurityResult {
   passed: boolean;
   findings: SecurityFinding[];
+}
+
+export interface SecurityJobAccepted {
+  job_id: string;
+  state: string;
+  started_at: string;
+  max_wait_seconds: number;
+}
+
+export interface SecurityJobStatus {
+  job_id: string;
+  state: string;
+  elapsed_ms: number;
+  max_wait_seconds: number;
+  result: SecurityResult | null;
+  error: { code: string; message: string } | null;
 }
 
 export interface CreateRunResponse {

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 CACHE_TTL_SECONDS = 24 * 60 * 60
 OFFLINE_RETRY_SECONDS = 5 * 60
+PRICING_FETCH_TIMEOUT_SECONDS = 5.0
 
 
 @dataclass
@@ -50,6 +52,9 @@ class PricingCatalog:
 
 
 _cache: PricingCatalog | None = None
+_fetch_deadline: float | None = None
+_refresh_lock = threading.Lock()
+_refreshing = False
 
 
 def _now() -> float:
@@ -90,8 +95,17 @@ def _parse_usd(price_item: Any) -> float | None:
 
 def _boto3_client():
     import boto3  # type: ignore
+    from botocore.config import Config  # type: ignore
 
-    return boto3.client("pricing", region_name="us-east-1")
+    return boto3.client(
+        "pricing",
+        region_name="us-east-1",
+        config=Config(
+            connect_timeout=5,
+            read_timeout=5,
+            retries={"max_attempts": 0},
+        ),
+    )
 
 
 def _get_products(client: Any, service_code: str, filters: list[dict[str, str]], max_results: int = 100) -> list[Any]:
@@ -100,6 +114,8 @@ def _get_products(client: Any, service_code: str, filters: list[dict[str, str]],
 
 
 def _first_price(client: Any, service_code: str, filters: list[dict[str, str]]) -> float | None:
+    if _fetch_deadline is not None and time.monotonic() >= _fetch_deadline:
+        return None
     try:
         items = _get_products(client, service_code, filters)
     except Exception:
@@ -117,6 +133,15 @@ def _first_price(client: Any, service_code: str, filters: list[dict[str, str]]) 
 
 
 def _fetch_live_catalog() -> PricingCatalog:
+    global _fetch_deadline
+    _fetch_deadline = time.monotonic() + PRICING_FETCH_TIMEOUT_SECONDS
+    try:
+        return _fetch_live_catalog_inner()
+    finally:
+        _fetch_deadline = None
+
+
+def _fetch_live_catalog_inner() -> PricingCatalog:
     """Fetch live pricing from AWS Pricing API. Raises on total failure."""
     client = _boto3_client()
     cat = PricingCatalog(source="live", updated_at=_now())
@@ -602,6 +627,53 @@ def _zero_catalog(reason: str) -> PricingCatalog:
     )
 
 
+def _copy_catalog(
+    cat: PricingCatalog | None, *, source: str | None = None
+) -> PricingCatalog | None:
+    if cat is None:
+        return None
+    return PricingCatalog(
+        source=source or cat.source,
+        updated_at=cat.updated_at,
+        services={k: ServicePricing(**vars(v)) for k, v in cat.services.items()},
+        warnings=list(cat.warnings),
+    )
+
+
+def _schedule_background_refresh() -> None:
+    global _refreshing
+    with _refresh_lock:
+        if _refreshing:
+            return
+        _refreshing = True
+    thread = threading.Thread(
+        target=_refresh_worker,
+        name="paladin-pricing-refresh",
+        daemon=True,
+    )
+    thread.start()
+
+
+def _refresh_worker() -> None:
+    global _cache, _refreshing
+    try:
+        cat = _fetch_live_catalog()
+        _cache = cat
+    except Exception as exc:
+        logger.warning("Live pricing unavailable: %s", exc)
+        with _refresh_lock:
+            old = _copy_catalog(_cache)
+        if old is not None and old.source in {"live", "cached", "test"} and any(
+            svc.available for svc in old.services.values()
+        ):
+            _cache = _copy_catalog(old, source="cached")
+        else:
+            _cache = _zero_catalog(str(exc))
+    finally:
+        with _refresh_lock:
+            _refreshing = False
+
+
 def refresh_pricing(force: bool = False) -> PricingCatalog:
     global _cache
 
@@ -611,31 +683,39 @@ def refresh_pricing(force: bool = False) -> PricingCatalog:
         return _cache
 
     if not force and _is_fresh(_cache):
-        return _cache
+        copy = _copy_catalog(_cache)
+        assert copy is not None
+        return copy
 
     skip_live = os.getenv("PALADIN_PRICING_OFFLINE", "").strip().lower() in {"1", "true", "yes"}
     if skip_live:
         _cache = _zero_catalog("PALADIN_PRICING_OFFLINE set")
         return _cache
 
-    try:
-        cat = _fetch_live_catalog()
-        _cache = cat
-        return cat
-    except Exception as exc:
-        logger.warning("Live pricing unavailable: %s", exc)
-        # If we have a previous live cache, keep it as cached
-        if _cache is not None and _cache.source in {"live", "cached", "test"} and any(s.available for s in _cache.services.values()):
-            old = PricingCatalog(
-                source="cached",
-                updated_at=_cache.updated_at,
-                services={k: ServicePricing(**vars(v)) for k, v in _cache.services.items()},
-                warnings=list(_cache.warnings),
-            )
-            _cache = old
-            return old
-        _cache = _zero_catalog(str(exc))
-        return _cache
+    if force:
+        try:
+            cat = _fetch_live_catalog()
+            _cache = cat
+            return cat
+        except Exception as exc:
+            logger.warning("Live pricing unavailable: %s", exc)
+            # If we have a previous live cache, keep it as cached
+            if _cache is not None and _cache.source in {"live", "cached", "test"} and any(s.available for s in _cache.services.values()):
+                old = PricingCatalog(
+                    source="cached",
+                    updated_at=_cache.updated_at,
+                    services={k: ServicePricing(**vars(v)) for k, v in _cache.services.items()},
+                    warnings=list(_cache.warnings),
+                )
+                _cache = old
+                return old
+            _cache = _zero_catalog(str(exc))
+            return _cache
+
+    _schedule_background_refresh()
+    if _cache is not None and any(svc.available for svc in _cache.services.values()):
+        return _copy_catalog(_cache, source="cached") or _zero_catalog("Live pricing refresh started")
+    return _zero_catalog("Live pricing refresh started")
 
 
 def get_pricing() -> PricingCatalog:
@@ -722,13 +802,17 @@ def get_service_for_component(component_type: str, technology: str | None = None
     return COMPONENT_SERVICE_MAP.get(ct, "ec2:m5.large")
 
 
-def get_service_pricing(component_type: str, technology: str | None = None) -> ServicePricing:
-    cat = get_pricing()
+def get_service_pricing_from(
+    catalog: PricingCatalog, component_type: str, technology: str | None = None
+) -> ServicePricing:
     key = get_service_for_component(component_type, technology)
-    svc = cat.services.get(key)
+    svc = catalog.services.get(key)
     if svc is not None:
         return svc
-    # Unknown service - warn and return zero
     msg = f"Live pricing unavailable for {key}. Using 0 as fallback."
     logger.warning(msg)
     return ServicePricing(basis_code=f"aws:{key}", available=False)
+
+
+def get_service_pricing(component_type: str, technology: str | None = None) -> ServicePricing:
+    return get_service_pricing_from(get_pricing(), component_type, technology)

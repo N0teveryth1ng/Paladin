@@ -36,7 +36,7 @@ from app.api.models import (
 from app.services.pricing_fetcher import (
     ServicePricing,
     get_pricing as get_pricing_catalog,
-    get_service_pricing,
+    get_service_pricing_from,
 )
 from app.model.component import Component
 
@@ -1504,7 +1504,7 @@ def analyze_cost(request: CostRequest) -> CostResult:
         replicas = _replicas(attributes)
         comp_type = _type_name(component)
         tech = str(getattr(component, "technology", "") or attributes.get("technology", "") or "")
-        svc = get_service_pricing(comp_type, tech)
+        svc = get_service_pricing_from(catalog, comp_type, tech)
         basis = svc.basis_code
 
         compute_monthly = 0.0
