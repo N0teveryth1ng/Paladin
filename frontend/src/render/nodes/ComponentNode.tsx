@@ -2,39 +2,13 @@
 
 import type { CSSProperties } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import {
-  Box,
-  Clock,
-  Cloud,
-  Cpu,
-  Database,
-  Globe,
-  HardDrive,
-  Layers,
-  MessageSquare,
-  Monitor,
-  Network,
-  Search,
-  ShieldCheck,
-  Activity,
-  Archive,
-  Bell,
-  Container,
-  KeyRound,
-  Radio,
-  Route,
-  Shield,
-  Waypoints,
-  Warehouse,
-  Workflow,
-  type LucideIcon,
-} from 'lucide-react';
 
 import { cn } from '../../../lib/utils';
 import type { LayoutNode } from '../../layout/layoutTypes';
 import type { ComponentType } from '../../types/architecture.generated';
 import type { DisplayIssue } from '../../types/issues';
 import { worstSeverity } from '../../types/issues';
+import { getNodeIcon } from '../iconRegistry';
 import { accentFor, typeLabel } from '../theme';
 
 export interface ComponentNodeData extends Record<string, unknown> {
@@ -49,35 +23,6 @@ export interface ComponentNodeData extends Record<string, unknown> {
 }
 
 export type ComponentFlowNode = Node<ComponentNodeData, 'component'>;
-
-const TYPE_ICONS: Record<ComponentType, LucideIcon> = {
-  client: Monitor,
-  api_gateway: Network,
-  load_balancer: Network,
-  service: Box,
-  worker: Cpu,
-  database: Database,
-  cache: Layers,
-  message_queue: MessageSquare,
-  object_storage: HardDrive,
-  cdn: Globe,
-  auth_provider: ShieldCheck,
-  search_index: Search,
-  scheduler: Clock,
-  external_service: Cloud,
-  dns: Route,
-  waf: Shield,
-  nat_gateway: Waypoints,
-  vpc_endpoint: Network,
-  serverless_function: Workflow,
-  container_platform: Container,
-  stream_platform: Radio,
-  data_warehouse: Warehouse,
-  notification_service: Bell,
-  observability: Activity,
-  secrets_manager: KeyRound,
-  backup_service: Archive,
-};
 
 const TYPE_CATEGORY_COLORS: Record<ComponentType, string> = {
   client: '#60A5FA',
@@ -121,21 +66,20 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
 
   const accent = accentFor(component.type, theme);
   const severity = worstSeverity(issues);
-  const Icon = TYPE_ICONS[component.type];
+  const Icon = getNodeIcon(component.type, component.technology);
   const killed = data.killed === true;
   const cascading = data.cascading === true || (data.failed === true && !killed);
   const alerted = data.bottleneck === true || cascading;
   const categoryColor = categoryColorFor(component.type);
   const isDark = theme === 'dark';
-  const width = Math.max(180, Math.min(220, node.width));
 
   return (
     <div
       className={cn(
-        'component-node group relative flex h-full w-full items-center overflow-hidden rounded-xl border text-fg transition-all duration-150',
-        'px-3 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.28)]',
-        isDark ? 'bg-[#1E293B] border-white/10 text-white' : 'bg-[#F8FAFC] border-slate-200 text-slate-900',
-        !killed && !alerted && 'hover:scale-[1.02] hover:border-cyan-400/80 hover:shadow-[0_0_0_1px_rgba(34,211,238,0.45),0_14px_30px_rgba(0,0,0,0.4)]',
+        'component-node group relative flex h-full w-full min-w-[200px] items-center rounded-lg border px-3 py-3 transition-all duration-150',
+        isDark ? 'bg-[#1E293B] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900',
+        'shadow-[0_8px_24px_rgba(0,0,0,0.22)]',
+        !killed && !alerted && 'hover:-translate-y-0.5 hover:scale-[1.02] hover:border-cyan-400/80 hover:shadow-[0_0_0_1px_rgba(34,211,238,0.45),0_14px_30px_rgba(0,0,0,0.38)]',
         component.assumed && 'assumed border-dashed',
         data.connectedToSelection && 'connected-to-selection ring-2 ring-cyan-400/60',
         cascading && 'telemetry-failed',
@@ -153,10 +97,9 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
         component.technology ?? 'no technology'
       }${killed ? ', killed by chaos' : ''}${data.bottleneck ? ', bottleneck' : ''}${cascading ? ', cascading failure' : ''}`}
       style={{
-        width,
+        width: node.width,
         height: node.height,
-        minWidth: 180,
-        maxWidth: 220,
+        minWidth: 200,
         minHeight: node.height,
         borderLeftWidth: 4,
         borderLeftColor: killed ? '#52525b' : alerted ? '#ef4444' : categoryColor,
@@ -200,52 +143,40 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
         }}
       />
 
-      <span
+      <div
         className={cn(
-          'component-icon grid h-8 w-8 shrink-0 place-items-center rounded-md border',
-          isDark ? 'border-white/10 bg-slate-900/70' : 'border-slate-200 bg-white',
+          'component-icon grid h-12 w-12 shrink-0 place-items-center rounded-lg border',
+          isDark ? 'bg-[#0F172A] border-white/10' : 'bg-slate-100 border-slate-200',
         )}
         style={{ color: categoryColor }}
         aria-hidden="true"
       >
-        <Icon className="h-4 w-4" strokeWidth={2} />
-      </span>
-      <div className="component-body min-w-0 flex-1 pl-2.5">
+        <Icon className="h-8 w-8" size={32} color={categoryColor} />
+      </div>
+
+      <div className="component-body min-w-0 flex-1 pl-3">
         <div
           className={cn(
-            'component-name truncate text-[13px] font-semibold leading-tight tracking-tight',
+            'component-name truncate text-sm font-bold leading-tight',
             isDark ? 'text-white' : 'text-slate-900',
           )}
           title={component.name}
         >
           {component.name}
         </div>
-        <div className="component-meta mt-0.5 flex min-w-0 items-center gap-1.5">
-          <span
-            className={cn(
-              'component-type truncate text-[10px] font-medium uppercase tracking-[0.08em]',
-              isDark ? 'text-zinc-400' : 'text-slate-500',
-            )}
-          >
-            {typeLabel(component.type)}
-          </span>
-          {component.technology ? (
-            <span
-              className={cn(
-                'component-tech truncate text-[10px]',
-                isDark ? 'text-zinc-500' : 'text-slate-400',
-              )}
-              title={component.technology}
-            >
-              · {component.technology}
-            </span>
-          ) : null}
+        <div
+          className={cn(
+            'component-type mt-1 truncate text-[10px] font-semibold uppercase tracking-[0.08em]',
+            isDark ? 'text-zinc-400' : 'text-slate-500',
+          )}
+        >
+          {typeLabel(component.type)}
         </div>
       </div>
 
       {component.assumed ? (
         <span className={cn(
-          'assumed-pill absolute right-2 top-1.5 rounded-full border border-dashed px-1.5 py-0.5 text-[8px]',
+          'assumed-pill absolute right-2 top-2 rounded-full border border-dashed px-1.5 py-0.5 text-[8px]',
           isDark ? 'border-white/20 bg-slate-900/70 text-zinc-300' : 'border-slate-300 bg-white text-slate-500',
         )}>
           assumed
@@ -255,7 +186,7 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
         <span
           className={cn(
             'severity-dot severity-' + severity,
-            'absolute bottom-1.5 right-2 h-2 w-2 rounded-full ring-2',
+            'absolute bottom-2 right-2 h-2.5 w-2.5 rounded-full ring-2',
             isDark ? 'ring-slate-900' : 'ring-white',
             severity === 'invalid' ? 'bg-danger' : 'bg-warn',
           )}

@@ -193,9 +193,9 @@ function CanvasInner({
               cascading: failedSet.has(layoutNode.id) && !killedSet.has(layoutNode.id),
             }
           : { node: layoutNode, theme },
-      width: Math.max(180, Math.min(220, layoutNode.width)),
+      width: Math.max(200, Math.min(240, layoutNode.width)),
       height: layoutNode.height,
-      style: { width: Math.max(180, Math.min(220, layoutNode.width)), height: layoutNode.height },
+      style: { width: Math.max(200, Math.min(240, layoutNode.width)), height: layoutNode.height },
       draggable: !locked,
       selectable: !locked,
       parentId: layoutNode.parentId ?? undefined,
