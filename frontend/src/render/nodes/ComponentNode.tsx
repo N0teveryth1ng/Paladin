@@ -42,7 +42,7 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
     <div
       className={cn(
         'component-node group relative flex h-full w-full min-w-[200px] items-center rounded-lg border px-3 py-3 transition-all duration-150',
-        isDark ? 'bg-[#1E1E1E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900',
+        'bg-white border-gray-200 text-gray-900 dark:bg-[#1E1E1E] dark:border-white/10 dark:text-white',
         'shadow-md',
         !killed && !alerted && 'hover:-translate-y-0.5 hover:scale-[1.02] hover:border-cyan-400/80 hover:shadow-[0_0_0_1px_rgba(34,211,238,0.45),0_14px_30px_rgba(0,0,0,0.38)]',
         component.assumed && 'assumed border-dashed',
@@ -79,7 +79,10 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
           background: 'rgba(127,29,29,0.55)',
           boxShadow: '0 0 0 2px rgba(239,68,68,0.75), 0 0 28px rgba(239,68,68,0.35)',
           animation: cascading ? 'paladin-chaos-wave 1.2s ease-in-out infinite' : undefined,
-        } : {}),
+        } : {
+          background: isDark ? '#1E1E1E' : '#FFFFFF',
+          color: isDark ? '#FFFFFF' : '#111827',
+        }),
       } as unknown as CSSProperties}
     >
       {cascading ? <style>{`@keyframes paladin-chaos-wave{0%,100%{box-shadow:0 0 0 2px rgba(239,68,68,.75),0 0 18px rgba(239,68,68,.25)}50%{box-shadow:0 0 0 3px rgba(239,68,68,.95),0 0 32px rgba(239,68,68,.55)}}`}</style> : null}
@@ -118,19 +121,13 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
 
       <div className="component-body min-w-0 flex-1 pl-3">
         <div
-          className={cn(
-            'component-name truncate text-sm font-bold leading-tight',
-            isDark ? 'text-white' : 'text-slate-900',
-          )}
+          className="component-name truncate text-sm font-bold leading-tight text-gray-900 dark:text-white"
           title={component.name}
         >
           {component.name}
         </div>
         <div
-          className={cn(
-            'component-type mt-1 truncate text-[10px] font-semibold uppercase tracking-[0.08em]',
-            isDark ? 'text-zinc-400' : 'text-slate-500',
-          )}
+          className="component-type mt-1 truncate text-[10px] font-semibold uppercase tracking-[0.08em] text-gray-500 dark:text-gray-400"
         >
           {typeLabel(component.type)}
         </div>
