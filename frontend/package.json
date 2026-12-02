@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Paladin architecture canvas — Next.js App Router UI",
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1 --port 5173",
+    "dev": "next dev --hostname 127.0.0.1 --port 6001",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 4173",
     "test": "vitest run",

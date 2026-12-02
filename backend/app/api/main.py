@@ -61,6 +61,8 @@ ALLOWED_ORIGINS = (
     "http://localhost:5173",
     "http://127.0.0.1:4173",
     "http://localhost:4173",
+    "http://127.0.0.1:6001",
+    "http://localhost:6001",
 )
 MAX_BODY_BYTES = 16 * 1024
 MAX_UPDATE_BODY_BYTES = 512 * 1024
