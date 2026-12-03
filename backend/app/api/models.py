@@ -359,3 +359,60 @@ class HealthResponse(BaseModel):
     system_prompt_version: str
     rules_version: str
     max_run_seconds: int
+
+
+class AnalyzeAllRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_architecture: ArchitectureDraft
+    peak_rps: float = Field(default=1000, gt=0, le=10_000_000)
+    duration_s: int = Field(default=60, ge=1, le=86400)
+    average_payload_size_kb: float = Field(default=1.0, ge=0, le=10_000)
+    chaos_events: list[ChaosEvent] = Field(default_factory=list)
+
+
+class AnalyzeAllResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    simulation: SimulationResult
+    cost: CostResult
+    security: SecurityResult
+
+
+class TradeOffSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    performance_improved: bool
+    cost_delta_usd: float
+    security_new_issues: int
+    description: str
+
+
+class ConstitutionalViolation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rule: str
+    severity: Literal["critical"]
+    message: str
+
+
+class ArbitrationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_architecture: ArchitectureDraft
+    proposed_patch: list[PatchOperation] = Field(min_length=1)
+    peak_rps: float = Field(default=1000, gt=0, le=10_000_000)
+    duration_s: int = Field(default=60, ge=1, le=86400)
+    average_payload_size_kb: float = Field(default=1.0, ge=0, le=10_000)
+    chaos_events: list[ChaosEvent] = Field(default_factory=list)
+
+
+class ArbitrationResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    accepted: bool
+    error: str | None = None
+    violations: list[ConstitutionalViolation] = Field(default_factory=list)
+    trade_off_summary: TradeOffSummary | None = None
+    before: AnalyzeAllResult | None = None
+    after: AnalyzeAllResult | None = None
