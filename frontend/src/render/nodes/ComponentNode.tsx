@@ -9,6 +9,42 @@ import type { DisplayIssue } from '../../types/issues';
 import { worstSeverity } from '../../types/issues';
 import { getNodeIcon } from '../iconRegistry';
 import { accentFor, typeLabel } from '../theme';
+import type { ComponentType } from '../../types/architecture.generated';
+
+const TYPE_ICON_COLORS: Partial<Record<ComponentType, { light: string; dark: string }>> = {
+  service: { light: '#2563EB', dark: '#60A5FA' },
+  api_gateway: { light: '#2563EB', dark: '#60A5FA' },
+  load_balancer: { light: '#2563EB', dark: '#60A5FA' },
+  serverless_function: { light: '#7C3AED', dark: '#A78BFA' },
+  container_platform: { light: '#2563EB', dark: '#60A5FA' },
+  worker: { light: '#0891B2', dark: '#22D3EE' },
+  database: { light: '#16A34A', dark: '#4ADE80' },
+  data_warehouse: { light: '#16A34A', dark: '#4ADE80' },
+  search_index: { light: '#16A34A', dark: '#4ADE80' },
+  object_storage: { light: '#059669', dark: '#34D399' },
+  backup_service: { light: '#16A34A', dark: '#4ADE80' },
+  cache: { light: '#DC2626', dark: '#F87171' },
+  message_queue: { light: '#9333EA', dark: '#C084FC' },
+  stream_platform: { light: '#EA580C', dark: '#FB923C' },
+  client: { light: '#4B5563', dark: '#9CA3AF' },
+  cdn: { light: '#0891B2', dark: '#22D3EE' },
+  auth_provider: { light: '#D97706', dark: '#FBBF24' },
+  scheduler: { light: '#0891B2', dark: '#22D3EE' },
+  external_service: { light: '#475569', dark: '#94A3B8' },
+  dns: { light: '#0891B2', dark: '#22D3EE' },
+  waf: { light: '#DC2626', dark: '#F87171' },
+  nat_gateway: { light: '#0284C7', dark: '#38BDF8' },
+  vpc_endpoint: { light: '#0D9488', dark: '#2DD4BF' },
+  notification_service: { light: '#EA580C', dark: '#FB923C' },
+  observability: { light: '#16A34A', dark: '#4ADE80' },
+  secrets_manager: { light: '#E11D48', dark: '#FB7185' },
+};
+
+function iconColorForType(type: ComponentType, isDark: boolean): string {
+  const c = TYPE_ICON_COLORS[type];
+  if (c) return isDark ? c.dark : c.light;
+  return isDark ? '#94A3B8' : '#475569';
+}
 
 export interface ComponentNodeData extends Record<string, unknown> {
   node: LayoutNode;
@@ -37,6 +73,7 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
   const cascading = data.cascading === true || (data.failed === true && !killed);
   const alerted = data.bottleneck === true || cascading;
   const isDark = theme === 'dark';
+  const iconColor = iconColorForType(component.type, isDark);
 
   return (
     <div
@@ -112,11 +149,11 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
       <div
         className={cn(
           'component-icon grid h-12 w-12 shrink-0 place-items-center rounded-lg border',
-          isDark ? 'bg-[#2A2A2A] border-white/10' : 'bg-[#F3F4F6] border-slate-200',
+          'bg-gray-100 border-gray-200 dark:bg-[#2A2A2A] dark:border-white/10',
         )}
         aria-hidden="true"
       >
-        <Icon className="h-8 w-8" size={32} color={isDark ? '#E5E7EB' : '#374151'} />
+        <Icon className="h-8 w-8" size={32} color={iconColor} />
       </div>
 
       <div className="component-body min-w-0 flex-1 pl-3">

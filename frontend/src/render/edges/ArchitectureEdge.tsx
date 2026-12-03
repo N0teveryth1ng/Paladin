@@ -136,20 +136,19 @@ export function ArchitectureEdge(props: EdgeProps<ArchitectureFlowEdge>) {
       <EdgeLabelRenderer>
         <div
           className={cn(
-            'edge-label absolute pointer-events-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium',
-            crossRegion ? 'bg-[#1a1025]/95 text-fuchsia-200' : 'bg-[#0B1220]/95 text-zinc-200',
+            'edge-label absolute pointer-events-auto flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium shadow-sm',
+            'bg-white text-gray-700 border-gray-200 dark:bg-[#1E1E1E] dark:text-gray-300 dark:border-white/10',
+            crossRegion && 'border-fuchsia-300 text-fuchsia-700 dark:border-fuchsia-500/40 dark:text-fuchsia-300',
             selected && 'ring-1 ring-cyan-400/60',
           )}
           data-edge-id={edge.id}
           style={{
             transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
-            border: `1px solid ${crossRegion ? 'rgba(168,85,247,0.55)' : 'rgba(255,255,255,0.12)'}`,
-            boxShadow: '0 2px 8px rgba(0,0,0,0.35)',
             whiteSpace: 'nowrap',
           }}
           title={`${edge.label}${edge.technology !== null ? ` · ${edge.technology}` : ''} · Double-click to focus`}
         >
-          {edge.assumed ? <span className="edge-assumed rounded bg-amber-500/20 px-1 py-px text-[8px] font-semibold uppercase tracking-[0.04em] text-amber-300">Assumed</span> : null}
+          {edge.assumed ? <span className="edge-assumed rounded bg-amber-100 px-1 py-px text-[8px] font-semibold uppercase tracking-[0.04em] text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">Assumed</span> : null}
           <span className="edge-label-text min-w-0">{edge.displayLabel}</span>
           {severity !== null ? (
             <span

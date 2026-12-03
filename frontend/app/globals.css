@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
   --color-app: var(--app);
@@ -119,7 +120,6 @@
   --color-zinc-800: #e4e4e7;
   --color-zinc-900: #fafafa;
   --color-zinc-950: #ffffff;
-  --color-white: #000000;
 
   --paladin-canvas: #ffffff;
   --paladin-frost: rgb(255 255 255 / 0.65);
