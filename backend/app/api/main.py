@@ -30,6 +30,10 @@ from app.api.assistant import run_assistant
 from app.api.chat import respond_to_chat
 from app.api.generation import RATE_LIMIT_MESSAGE
 from app.api.models import (
+    AnalyzeAllRequest,
+    AnalyzeAllResult,
+    ArbitrationRequest,
+    ArbitrationResult,
     AssistantRequest,
     AssistantResponse,
     ChatRequest,
@@ -48,6 +52,7 @@ from app.api.models import (
     SimulationRequest,
     UpdateRequest,
 )
+from app.api.orchestrator import analyze_all as orchestrate_analyze_all, arbitrate_patch
 from app.api.runs import Clock, RunInProgress, RunRegistry
 from app.api.security_jobs import SecurityJobRegistry
 from app.eval import constants
@@ -477,6 +482,46 @@ def create_app(
             if snapshot["error"] is not None
             else None,
         )
+
+    @app.post("/api/analyze-all")
+    async def analyze_all_endpoint(request: Request):
+        try:
+            body = json.loads(await request.body())
+        except ValueError:
+            logger.warning("analyze-all request had invalid JSON body")
+            return _error_response(400, "invalid_request", "invalid analyze-all request: malformed JSON")
+        body = _sanitize_analysis_body(body)
+        try:
+            payload = AnalyzeAllRequest.model_validate(body)
+        except PydanticValidationError as error:
+            detail = _validation_detail(error)
+            logger.warning("analyze-all request validation failed: %s", detail)
+            return _error_response(400, "invalid_analyze_all_request", f"Invalid analyze-all request: {detail}")
+        try:
+            return await run_in_threadpool(orchestrate_analyze_all, payload)
+        except Exception as error:
+            logger.exception("analyze-all failed")
+            return _error_response(500, "analyze_all_failed", f"Analyze-all failed: {error}")
+
+    @app.post("/api/arbitrate-patch")
+    async def arbitrate_patch_endpoint(request: Request):
+        try:
+            body = json.loads(await request.body())
+        except ValueError:
+            logger.warning("arbitrate-patch request had invalid JSON body")
+            return _error_response(400, "invalid_request", "invalid arbitration request: malformed JSON")
+        body = _sanitize_analysis_body(body)
+        try:
+            payload = ArbitrationRequest.model_validate(body)
+        except PydanticValidationError as error:
+            detail = _validation_detail(error)
+            logger.warning("arbitrate-patch request validation failed: %s", detail)
+            return _error_response(400, "invalid_arbitration_request", f"Invalid arbitration request: {detail}")
+        try:
+            return await run_in_threadpool(arbitrate_patch, payload)
+        except Exception as error:
+            logger.exception("arbitrate-patch failed")
+            return _error_response(500, "arbitration_failed", f"Arbitration failed: {error}")
 
     @app.get("/api/runs/{run_id}")
     def get_run(run_id: str, request: Request):
