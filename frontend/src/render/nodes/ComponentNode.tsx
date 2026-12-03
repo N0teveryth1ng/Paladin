@@ -11,28 +11,39 @@ import { getNodeIcon } from '../iconRegistry';
 import { accentFor, typeLabel } from '../theme';
 import type { ComponentType } from '../../types/architecture.generated';
 
-type NodeAccent = { border: string; iconBg: string; iconBorder: string; iconColor: string; darkIconBg: string; darkIconBorder: string; darkIconColor: string };
-
-const TYPE_ACCENTS: Partial<Record<ComponentType, NodeAccent>> = {
-  service: { border: '#3B82F6', iconBg: 'bg-blue-50', iconBorder: 'border-blue-200', iconColor: '#2563EB', darkIconBg: 'dark:bg-blue-900/20', darkIconBorder: 'dark:border-blue-500/30', darkIconColor: '#93C5FD' },
-  api_gateway: { border: '#3B82F6', iconBg: 'bg-blue-50', iconBorder: 'border-blue-200', iconColor: '#2563EB', darkIconBg: 'dark:bg-blue-900/20', darkIconBorder: 'dark:border-blue-500/30', darkIconColor: '#93C5FD' },
-  load_balancer: { border: '#3B82F6', iconBg: 'bg-blue-50', iconBorder: 'border-blue-200', iconColor: '#2563EB', darkIconBg: 'dark:bg-blue-900/20', darkIconBorder: 'dark:border-blue-500/30', darkIconColor: '#93C5FD' },
-  serverless_function: { border: '#3B82F6', iconBg: 'bg-blue-50', iconBorder: 'border-blue-200', iconColor: '#2563EB', darkIconBg: 'dark:bg-blue-900/20', darkIconBorder: 'dark:border-blue-500/30', darkIconColor: '#93C5FD' },
-  container_platform: { border: '#3B82F6', iconBg: 'bg-blue-50', iconBorder: 'border-blue-200', iconColor: '#2563EB', darkIconBg: 'dark:bg-blue-900/20', darkIconBorder: 'dark:border-blue-500/30', darkIconColor: '#93C5FD' },
-  database: { border: '#22C55E', iconBg: 'bg-green-50', iconBorder: 'border-green-200', iconColor: '#16A34A', darkIconBg: 'dark:bg-green-900/20', darkIconBorder: 'dark:border-green-500/30', darkIconColor: '#86EFAC' },
-  data_warehouse: { border: '#22C55E', iconBg: 'bg-green-50', iconBorder: 'border-green-200', iconColor: '#16A34A', darkIconBg: 'dark:bg-green-900/20', darkIconBorder: 'dark:border-green-500/30', darkIconColor: '#86EFAC' },
-  search_index: { border: '#22C55E', iconBg: 'bg-green-50', iconBorder: 'border-green-200', iconColor: '#16A34A', darkIconBg: 'dark:bg-green-900/20', darkIconBorder: 'dark:border-green-500/30', darkIconColor: '#86EFAC' },
-  object_storage: { border: '#22C55E', iconBg: 'bg-green-50', iconBorder: 'border-green-200', iconColor: '#16A34A', darkIconBg: 'dark:bg-green-900/20', darkIconBorder: 'dark:border-green-500/30', darkIconColor: '#86EFAC' },
-  backup_service: { border: '#22C55E', iconBg: 'bg-green-50', iconBorder: 'border-green-200', iconColor: '#16A34A', darkIconBg: 'dark:bg-green-900/20', darkIconBorder: 'dark:border-green-500/30', darkIconColor: '#86EFAC' },
-  message_queue: { border: '#A855F7', iconBg: 'bg-purple-50', iconBorder: 'border-purple-200', iconColor: '#9333EA', darkIconBg: 'dark:bg-purple-900/20', darkIconBorder: 'dark:border-purple-500/30', darkIconColor: '#C4B5FD' },
-  stream_platform: { border: '#F97316', iconBg: 'bg-orange-50', iconBorder: 'border-orange-200', iconColor: '#EA580C', darkIconBg: 'dark:bg-orange-900/20', darkIconBorder: 'dark:border-orange-500/30', darkIconColor: '#FDBA74' },
-  client: { border: '#6B7280', iconBg: 'bg-gray-50', iconBorder: 'border-gray-200', iconColor: '#4B5563', darkIconBg: 'dark:bg-gray-800/60', darkIconBorder: 'dark:border-gray-500/30', darkIconColor: '#D1D5DB' },
+const TYPE_ICON_COLORS: Partial<Record<ComponentType, { light: string; dark: string }>> = {
+  service: { light: '#2563EB', dark: '#60A5FA' },
+  api_gateway: { light: '#2563EB', dark: '#60A5FA' },
+  load_balancer: { light: '#2563EB', dark: '#60A5FA' },
+  serverless_function: { light: '#7C3AED', dark: '#A78BFA' },
+  container_platform: { light: '#2563EB', dark: '#60A5FA' },
+  worker: { light: '#0891B2', dark: '#22D3EE' },
+  database: { light: '#16A34A', dark: '#4ADE80' },
+  data_warehouse: { light: '#16A34A', dark: '#4ADE80' },
+  search_index: { light: '#16A34A', dark: '#4ADE80' },
+  object_storage: { light: '#059669', dark: '#34D399' },
+  backup_service: { light: '#16A34A', dark: '#4ADE80' },
+  cache: { light: '#DC2626', dark: '#F87171' },
+  message_queue: { light: '#9333EA', dark: '#C084FC' },
+  stream_platform: { light: '#EA580C', dark: '#FB923C' },
+  client: { light: '#4B5563', dark: '#9CA3AF' },
+  cdn: { light: '#0891B2', dark: '#22D3EE' },
+  auth_provider: { light: '#D97706', dark: '#FBBF24' },
+  scheduler: { light: '#0891B2', dark: '#22D3EE' },
+  external_service: { light: '#475569', dark: '#94A3B8' },
+  dns: { light: '#0891B2', dark: '#22D3EE' },
+  waf: { light: '#DC2626', dark: '#F87171' },
+  nat_gateway: { light: '#0284C7', dark: '#38BDF8' },
+  vpc_endpoint: { light: '#0D9488', dark: '#2DD4BF' },
+  notification_service: { light: '#EA580C', dark: '#FB923C' },
+  observability: { light: '#16A34A', dark: '#4ADE80' },
+  secrets_manager: { light: '#E11D48', dark: '#FB7185' },
 };
 
-const DEFAULT_ACCENT: NodeAccent = { border: '#64748B', iconBg: 'bg-slate-50', iconBorder: 'border-slate-200', iconColor: '#475569', darkIconBg: 'dark:bg-slate-800/60', darkIconBorder: 'dark:border-slate-500/30', darkIconColor: '#CBD5E1' };
-
-function accentForType(type: ComponentType): NodeAccent {
-  return TYPE_ACCENTS[type] ?? DEFAULT_ACCENT;
+function iconColorForType(type: ComponentType, isDark: boolean): string {
+  const c = TYPE_ICON_COLORS[type];
+  if (c) return isDark ? c.dark : c.light;
+  return isDark ? '#94A3B8' : '#475569';
 }
 
 export interface ComponentNodeData extends Record<string, unknown> {
@@ -62,7 +73,7 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
   const cascading = data.cascading === true || (data.failed === true && !killed);
   const alerted = data.bottleneck === true || cascading;
   const isDark = theme === 'dark';
-  const nodeAccent = accentForType(component.type);
+  const iconColor = iconColorForType(component.type, isDark);
 
   return (
     <div
@@ -92,23 +103,20 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
         height: node.height,
         minWidth: 200,
         minHeight: node.height,
-        borderLeftWidth: 3,
+        borderLeftWidth: 1,
+        borderLeftColor: undefined,
         '--component-accent': accent,
         ...(killed ? {
           borderColor: '#27272a',
-          borderLeftColor: '#52525B',
           background: 'rgba(0,0,0,0.92)',
           boxShadow: '0 0 0 1px rgba(63,63,70,0.9), inset 0 0 0 1px rgba(0,0,0,0.8)',
           filter: 'grayscale(1) brightness(0.45)',
         } : alerted ? {
           borderColor: '#ef4444',
-          borderLeftColor: '#ef4444',
           background: 'rgba(127,29,29,0.55)',
           boxShadow: '0 0 0 2px rgba(239,68,68,0.75), 0 0 28px rgba(239,68,68,0.35)',
           animation: cascading ? 'paladin-chaos-wave 1.2s ease-in-out infinite' : undefined,
-        } : {
-          borderLeftColor: nodeAccent.border,
-        }),
+        } : {}),
       } as unknown as CSSProperties}
     >
       {cascading ? <style>{`@keyframes paladin-chaos-wave{0%,100%{box-shadow:0 0 0 2px rgba(239,68,68,.75),0 0 18px rgba(239,68,68,.25)}50%{box-shadow:0 0 0 3px rgba(239,68,68,.95),0 0 32px rgba(239,68,68,.55)}}`}</style> : null}
@@ -138,14 +146,11 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
       <div
         className={cn(
           'component-icon grid h-12 w-12 shrink-0 place-items-center rounded-lg border',
-          nodeAccent.iconBg,
-          nodeAccent.iconBorder,
-          nodeAccent.darkIconBg,
-          nodeAccent.darkIconBorder,
+          'bg-gray-100 border-gray-200 dark:bg-[#2A2A2A] dark:border-white/10',
         )}
         aria-hidden="true"
       >
-        <Icon className="h-8 w-8" size={32} color={isDark ? nodeAccent.darkIconColor : nodeAccent.iconColor} />
+        <Icon className="h-8 w-8" size={32} color={iconColor} />
       </div>
 
       <div className="component-body min-w-0 flex-1 pl-3">

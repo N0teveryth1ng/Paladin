@@ -66,8 +66,9 @@ function SimpleIconSvg({ icon, className, size = 32, color = 'currentColor' }: {
 }
 
 function simple(icon: SimpleIcon): IconComponent {
-  return ({ className, size = 32, color = 'currentColor' }) => (
-    <SimpleIconSvg icon={icon} className={className} size={size} color={color} />
+  const brand = `#${icon.hex}`;
+  return ({ className, size = 32 }) => (
+    <SimpleIconSvg icon={icon} className={className} size={size} color={brand} />
   );
 }
 
