@@ -7,7 +7,11 @@
  */
 
 import type {
+  AnalyzeAllRequest,
+  AnalyzeAllResult,
   ApiErrorPayload,
+  ArbitrationRequest,
+  ArbitrationResult,
   AssistantRequest,
   AssistantResponse,
   ChatResponse,
@@ -212,6 +216,56 @@ export async function runSimulation(
   });
   if (!response.ok) throw await readError(response);
   return (await response.json()) as SimulationResult;
+}
+
+export async function analyzeAll(
+  currentArchitecture: ArchitectureDraft,
+  peakRps = 1000,
+  durationS = 3600,
+  chaosEvents: SimulationRequest['chaos_events'] = [],
+  averagePayloadSizeKb = 1,
+): Promise<AnalyzeAllResult> {
+  const normalized = normalizeDraftAndChaos(currentArchitecture, chaosEvents);
+  const body: AnalyzeAllRequest = {
+    current_architecture: normalized.draft,
+    peak_rps: peakRps,
+    duration_s: durationS,
+    average_payload_size_kb: averagePayloadSizeKb,
+    ...(normalized.chaosEvents.length > 0 ? { chaos_events: normalized.chaosEvents } : {}),
+  };
+  const response = await fetch(`${LOCAL_BACKEND_ORIGIN}/api/analyze-all`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await readError(response);
+  return (await response.json()) as AnalyzeAllResult;
+}
+
+export async function arbitratePatch(
+  currentArchitecture: ArchitectureDraft,
+  proposedPatch: PatchOperation[],
+  peakRps = 1000,
+  durationS = 3600,
+  chaosEvents: SimulationRequest['chaos_events'] = [],
+  averagePayloadSizeKb = 1,
+): Promise<ArbitrationResult> {
+  const normalized = normalizeDraftAndChaos(currentArchitecture, chaosEvents);
+  const body: ArbitrationRequest = {
+    current_architecture: normalized.draft,
+    proposed_patch: proposedPatch,
+    peak_rps: peakRps,
+    duration_s: durationS,
+    average_payload_size_kb: averagePayloadSizeKb,
+    ...(normalized.chaosEvents.length > 0 ? { chaos_events: normalized.chaosEvents } : {}),
+  };
+  const response = await fetch(`${LOCAL_BACKEND_ORIGIN}/api/arbitrate-patch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await readError(response);
+  return (await response.json()) as ArbitrationResult;
 }
 
 export async function analyzeCost(

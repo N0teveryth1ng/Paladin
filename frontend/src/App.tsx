@@ -7,15 +7,16 @@ import { cn } from '../lib/utils';
 import {
   ApiRequestError,
   AssistantJsonParseError,
+  analyzeAll as analyzeAllApi,
   analyzeCost as analyzeCostApi,
+  arbitratePatch as arbitratePatchApi,
   getSecurityAnalysis,
   startSecurityAnalysis,
   createRun,
   getRun,
-  runSimulation as runSimulationApi,
   sendAssistant,
 } from './api/client';
-import type { CanvasGraphSnapshot, ChatTurn, PatchOperation } from './api/types';
+import type { AnalyzeAllResult, CanvasGraphSnapshot, ChatTurn, PatchOperation } from './api/types';
 import type { ChaosEvent, CostItem, CostResult, GetRunResponse, RunErrorCode, RunResult, SecurityFinding, SecurityResult, SimulationResult, ValidationCheck } from './api/types';
 import {
   ELAPSED_TICK_MS,
@@ -643,6 +644,7 @@ export default function App() {
   const [activeChatId, setActiveChatId] = useState<string>(() => restored?.activeChatId ?? (restored?.chatSessions?.[0]?.id ?? newChatSessionId()));
   const [chatHistoryOpen, setChatHistoryOpen] = useState(false);
   const [chatBusy, setChatBusy] = useState(false);
+  const [refactorBusy, setRefactorBusy] = useState(false);
   const [historyTick, setHistoryTick] = useState(0);
   const [checkpoints, setCheckpoints] = useState<DesignCheckpoint[]>(restored?.checkpoints ?? []);
   const [pendingProposal, setPendingProposal] = useState<PatchProposal | null>(null);
@@ -672,6 +674,18 @@ export default function App() {
   const [durationS, setDurationS] = useState(60);
   const [chaosKills, setChaosKills] = useState<Record<string, boolean>>({});
   const [chaosLatencyMs, setChaosLatencyMs] = useState<Record<string, number>>({});
+
+  const chaosEvents = useMemo<ChaosEvent[]>(() => {
+    const events: ChaosEvent[] = [];
+    for (const [nodeId, killed] of Object.entries(chaosKills)) {
+      if (killed) events.push({ type: 'kill_node', node_id: nodeId });
+    }
+    for (const [nodeId, ms] of Object.entries(chaosLatencyMs)) {
+      const v = Number(ms);
+      if (Number.isFinite(v) && v > 0) events.push({ type: 'network_latency', node_id: nodeId, latency_ms: v });
+    }
+    return events;
+  }, [chaosKills, chaosLatencyMs]);
 
   const pendingRef = useRef<PendingRun | null>(null);
   const splitDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -848,6 +862,46 @@ export default function App() {
       setAnalysisError(analysisErrorMessage(cause));
     }
   }, [stopSecurityPoll]);
+
+  const applyUnifiedAnalysis = useCallback((result: AnalyzeAllResult): void => {
+    setSimulation(result.simulation);
+    setPlaybackTick(0);
+    setIsPlaying(false);
+    setCostAnalysis(result.cost);
+    setSecurityAnalysis(result.security);
+    setAnalysisError(null);
+  }, []);
+
+  const runUnifiedAnalysis = useCallback(async (
+    draft: ArchitectureDraft,
+    focusTab: DashboardTab | null = 'simulation',
+  ): Promise<AnalyzeAllResult | null> => {
+    stopSecurityPoll();
+    setSimulationBusy(true);
+    setCostBusy(true);
+    setSecurityBusy(true);
+    setCostStatus('Fetching live AWS prices...');
+    setSecurityStatus('Scanning graph for vulnerabilities...');
+    setAnalysisError(null);
+    try {
+      const result = await analyzeAllApi(draft, peakRps, durationS, chaosEvents, 1);
+      applyUnifiedAnalysis(result);
+      if (focusTab !== null) {
+        setDashboardTab(focusTab);
+        setSelection(null);
+      }
+      return result;
+    } catch (cause) {
+      setAnalysisError(analysisErrorMessage(cause));
+      return null;
+    } finally {
+      setSimulationBusy(false);
+      setCostBusy(false);
+      setSecurityBusy(false);
+      setCostStatus(null);
+      setSecurityStatus(null);
+    }
+  }, [applyUnifiedAnalysis, chaosEvents, durationS, peakRps, stopSecurityPoll]);
 
   const finishRun = useCallback((): void => {
     stopTimers();
@@ -1509,8 +1563,11 @@ export default function App() {
     try {
       const nextDraft = normalizeDraftForAnalysis(applyPatchOperations(entry.draft, operations));
       setPlanStep('applying');
+      refactorDraftRef.current = nextDraft;
       clearAnalysis();
-      commitStructure(nextDraft);
+      void commitStructure(nextDraft).then(() => {
+        void runUnifiedAnalysis(nextDraft, null);
+      });
       setSelection(null);
       updateChatMessage(assistantId, { text: reply || 'Applied the update to the current diagram.', status: 'complete', activity: 'chat' });
       setPlanStep('done');
@@ -1521,7 +1578,7 @@ export default function App() {
       setPlanStep('idle');
     }
     setPendingProposal(null);
-  }, [pendingProposal, entry.draft, commitStructure, updateChatMessage, clearAnalysis]);
+  }, [pendingProposal, entry.draft, commitStructure, updateChatMessage, clearAnalysis, runUnifiedAnalysis]);
 
   const rejectProposal = useCallback(() => {
     if (!pendingProposal) return;
@@ -1582,9 +1639,11 @@ export default function App() {
                 setPlanStep('idle');
                 return;
               }
+              refactorDraftRef.current = nextDraft;
               clearAnalysis();
               await commitStructure(nextDraft);
               setSelection(null);
+              void runUnifiedAnalysis(nextDraft, null);
               updateChatMessage(assistantId, {
                 text: response.reply || 'Done. I\'ve designed the system on the canvas.',
                 status: 'complete',
@@ -1689,7 +1748,7 @@ export default function App() {
         setPlanStep('idle');
       })
       .finally(() => setChatBusy(false));
-  }, [chatMessages, committed.layout, entry.draft, positions, selection, simulation, submit, updateChatMessage]);
+  }, [chatMessages, committed.layout, entry.draft, positions, selection, simulation, submit, updateChatMessage, runUnifiedAnalysis]);
   sendChatMessageRef.current = sendChatMessage;
 
   const runRefactorAgent = useCallback(async (): Promise<void> => {
@@ -1716,9 +1775,11 @@ export default function App() {
       .map((message) => ({ role: message.role, content: message.text.slice(0, 1200) }));
 
     setChatBusy(true);
+    setRefactorBusy(true);
     setPlanStep('classifying');
     let currentDraft = entry.draft;
     let currentSimulation = simulation;
+    let lastTradeOffText = '';
 
     try {
       for (let attempt = 1; attempt <= REFACTOR_MAX_ATTEMPTS; attempt += 1) {
@@ -1745,26 +1806,51 @@ export default function App() {
         }
 
         setPlanStep('validating');
+        const judged = await arbitratePatchApi(
+          currentDraft,
+          response.operations,
+          peakRps,
+          durationS,
+          chaosEvents,
+          1,
+        );
+        if (!judged.accepted) {
+          const rejection = judged.error ?? 'Patch rejected by Constitutional Arbitration.';
+          setAnalysisError(rejection);
+          updateChatMessage(assistantId, {
+            text: `${rejection} The diagram was not changed.`,
+            status: 'failed',
+            activity: 'chat',
+          });
+          setPlanStep('idle');
+          return;
+        }
+
         const nextDraft = normalizeDraftForAnalysis(applyPatchOperations(currentDraft, response.operations));
         refactorDraftRef.current = nextDraft;
         setPlanStep('applying');
         await commitStructure(nextDraft);
         setSelection(null);
 
-        setPlanStep('validating');
-        const nextSimulation = await runSimulationApi(nextDraft, peakRps, durationS, chaosEvents);
-        setSimulation(nextSimulation);
-        setPlaybackTick(0);
-        setIsPlaying(false);
+        const after = judged.after ?? await runUnifiedAnalysis(nextDraft, null);
+        if (after === null) {
+          throw new Error('Unified analysis failed after applying the patch.');
+        }
+        if (judged.after !== null) applyUnifiedAnalysis(judged.after);
         setDashboardTab('simulation');
+        setSelection(null);
 
+        const nextSimulation = after.simulation;
         const resolved = refactorResolved(currentSimulation, nextSimulation);
         currentDraft = nextDraft;
         currentSimulation = nextSimulation;
+        lastTradeOffText = judged.trade_off_summary !== null
+          ? `Patch applied: ${judged.trade_off_summary.description}`
+          : 'Patch applied.';
 
         if (resolved) {
           updateChatMessage(assistantId, {
-            text: `${response.reply || 'Applied the graph surgery patch.'}\n\nRe-simulation succeeded: ${nextSimulation.validation?.health_score ?? 0}% health, ${nextSimulation.bottlenecks.length} bottleneck(s) remain.`,
+            text: `${lastTradeOffText}\n\nRe-simulation succeeded: ${nextSimulation.validation?.health_score ?? 0}% health, ${nextSimulation.bottlenecks.length} bottleneck(s) remain.`,
             status: 'complete',
             activity: 'chat',
           });
@@ -1775,7 +1861,7 @@ export default function App() {
 
         if (attempt < REFACTOR_MAX_ATTEMPTS) {
           updateChatMessage(assistantId, {
-            text: `Refactor attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS} did not resolve the bottlenecks (${nextSimulation.validation?.health_score ?? 0}% health, ${nextSimulation.bottlenecks.length} bottleneck(s)). Retrying with the updated graph…`,
+            text: `${lastTradeOffText}\n\nRefactor attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS} did not resolve the bottlenecks (${nextSimulation.validation?.health_score ?? 0}% health, ${nextSimulation.bottlenecks.length} bottleneck(s)). Retrying with the updated graph…`,
             status: 'working',
             activity: 'chat',
           });
@@ -1783,7 +1869,7 @@ export default function App() {
       }
 
       updateChatMessage(assistantId, {
-        text: `Refactor did not resolve the bottlenecks after ${REFACTOR_MAX_ATTEMPTS} attempts. The latest patch is on the canvas.`,
+        text: `${lastTradeOffText ? `${lastTradeOffText}\n\n` : ''}Refactor did not resolve the bottlenecks after ${REFACTOR_MAX_ATTEMPTS} attempts. The latest patch is on the canvas.`,
         status: 'failed',
         activity: 'chat',
       });
@@ -1800,24 +1886,14 @@ export default function App() {
       setPlanStep('idle');
     } finally {
       refactorRunningRef.current = false;
+      setRefactorBusy(false);
       setChatBusy(false);
     }
   }, [
-    chatBusy, locked, simulation, chatMessages, entry.draft, committed.layout,
-    positions, selection, peakRps, durationS, commitStructure, updateChatMessage,
+    applyUnifiedAnalysis, chatBusy, chaosEvents, locked, simulation, chatMessages, entry.draft,
+    committed.layout, positions, selection, peakRps, durationS, commitStructure,
+    updateChatMessage, runUnifiedAnalysis,
   ]);
-
-  const chaosEvents = useMemo<ChaosEvent[]>(() => {
-    const events: ChaosEvent[] = [];
-    for (const [nodeId, killed] of Object.entries(chaosKills)) {
-      if (killed) events.push({ type: 'kill_node', node_id: nodeId });
-    }
-    for (const [nodeId, ms] of Object.entries(chaosLatencyMs)) {
-      const v = Number(ms);
-      if (Number.isFinite(v) && v > 0) events.push({ type: 'network_latency', node_id: nodeId, latency_ms: v });
-    }
-    return events;
-  }, [chaosKills, chaosLatencyMs]);
 
   const handleRunSimulation = useCallback(async (): Promise<void> => {
     const draft = normalizeDraftForAnalysis(entry.draft);
@@ -1827,21 +1903,8 @@ export default function App() {
       setDashboardTab('simulation');
       return;
     }
-    setSimulationBusy(true);
-    setAnalysisError(null);
-    try {
-      const result = await runSimulationApi(draft, peakRps, durationS, chaosEvents);
-      setSimulation(result);
-      setPlaybackTick(0);
-      setIsPlaying(false);
-      setDashboardTab('simulation');
-      setSelection(null);
-    } catch (cause) {
-      setAnalysisError(analysisErrorMessage(cause));
-    } finally {
-      setSimulationBusy(false);
-    }
-  }, [entry.draft, peakRps, durationS, chaosEvents]);
+    await runUnifiedAnalysis(draft, 'simulation');
+  }, [entry.draft, runUnifiedAnalysis]);
 
   const handleRunCost = useCallback(async (): Promise<void> => {
     const draft = normalizeDraftForAnalysis(entry.draft);
@@ -2358,12 +2421,17 @@ export default function App() {
                       size="xs"
                       variant="secondary"
                       data-testid="fix-bottlenecks"
-                      disabled={chatBusy || simulationBusy || locked || !hasFixableIssues}
+                      disabled={refactorBusy || chatBusy || simulationBusy || locked || !hasFixableIssues}
+                      aria-busy={refactorBusy}
                       onClick={() => void runRefactorAgent()}
                       className="mt-4 w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-[12px] font-semibold text-gray-900 shadow-sm hover:bg-gray-50 dark:border-white/10 dark:bg-[#252525] dark:text-white dark:hover:bg-[#333]"
                     >
-                      <Zap className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
-                      Fix bottlenecks
+                      {refactorBusy ? (
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-500" aria-hidden="true" />
+                      ) : (
+                        <Zap className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+                      )}
+                      {refactorBusy ? 'Waiting for Judge…' : 'Fix bottlenecks'}
                     </Button>
                   ) : null}
                 </div>
