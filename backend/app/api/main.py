@@ -70,7 +70,7 @@ ALLOWED_ORIGINS = (
     "http://localhost:6001",
 )
 MAX_BODY_BYTES = 16 * 1024
-MAX_UPDATE_BODY_BYTES = 512 * 1024
+MAX_UPDATE_BODY_BYTES = 10 * 1024 * 1024
 
 NO_MODEL_MESSAGE = "freeze.json has no selected_model; no fallback model is used"
 
@@ -213,6 +213,9 @@ def create_app(
             "/api/cost",
             "/api/security",
             "/api/assist",
+            "/api/chat",
+            "/api/analyze-all",
+            "/api/arbitrate-patch",
         }
         body_limit = (
             MAX_UPDATE_BODY_BYTES
