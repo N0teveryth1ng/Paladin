@@ -563,8 +563,8 @@ def test_refactor_fallback_adds_exact_worker_count_for_queue() -> None:
     assert all(op.component is not None and op.component["type"] == "worker" for op in adds)
     assert all(op.component["attributes"]["capacity_rps"] == "3000" for op in adds)
     assert len(drains) == expected
-    assert all(drain["from_id"] == "cmp_queue" for drain in drains)
-    assert {drain["to_id"] for drain in drains} == {
+    assert all(drain["from"] == "cmp_queue" for drain in drains)
+    assert {drain["to"] for drain in drains} == {
         str(op.component["id"]) for op in adds if op.component is not None
     }
 
@@ -605,9 +605,9 @@ def test_refactor_adds_cache_between_latency_bottleneck_and_database() -> None:
         op.connection for op in result.operations
         if op.op == "add_connection" and op.connection.get("label") == "Cache miss fallback"
     )
-    assert lookup["from_id"] == "cmp_service"
-    assert lookup["to_id"] == miss["from_id"]
-    assert miss["to_id"] == "cmp_db"
+    assert lookup["from"] == "cmp_service"
+    assert lookup["to"] == miss["from"]
+    assert miss["to"] == "cmp_db"
 
 
 def test_refactor_logs_provider_error(caplog: pytest.LogCaptureFixture) -> None:

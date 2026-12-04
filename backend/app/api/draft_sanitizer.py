@@ -426,6 +426,43 @@ def _normalize_simulation_ids(value: Any, remap: dict[str, str]) -> None:
     _map_field(value, "chaos_killed_node_ids", remap)
 
 
+def _normalize_patch_operations(value: Any, remap: dict[str, str]) -> None:
+    if not isinstance(value, list):
+        return
+    for op in value:
+        if not isinstance(op, dict):
+            continue
+        for key, collection in (("id", None),):
+            if key in op and isinstance(op[key], str):
+                mapped = _map_id(op[key], remap)
+                op[key] = mapped
+        for embedded_key, collection in (
+            ("component", "components"),
+            ("connection", "connections"),
+            ("group", "groups"),
+        ):
+            embedded = op.get(embedded_key)
+            if not isinstance(embedded, dict):
+                continue
+            for alias, canonical in _CONNECTION_ALIASES:
+                _move_alias(embedded, alias, canonical)
+            for field in ("id", "from", "to", "parent_id"):
+                _map_field(embedded, field, remap)
+            _map_field(embedded, "members", remap)
+            _map_field(embedded, "requirement_refs", remap)
+        patch = op.get("patch")
+        if isinstance(patch, dict):
+            for alias, canonical in _CONNECTION_ALIASES:
+                _move_alias(patch, alias, canonical)
+            for field in ("from", "to", "parent_id"):
+                _map_field(patch, field, remap)
+            _map_field(patch, "members", remap)
+            _map_field(patch, "requirement_refs", remap)
+        nested = op.get("operations")
+        if isinstance(nested, list):
+            _normalize_patch_operations(nested, remap)
+
+
 def sanitize_request_body(body: Any) -> Any:
     """Return a deep-copied request body with deterministic draft fixes applied."""
 
@@ -457,4 +494,6 @@ def sanitize_request_body(body: Any) -> Any:
     if isinstance(simulation, dict):
         _normalize_simulation_ids(simulation, remap)
     _normalize_simulation_ids(result, remap)
+    _normalize_patch_operations(result.get("proposed_patch"), remap)
+    _normalize_patch_operations(result.get("operations"), remap)
     return result

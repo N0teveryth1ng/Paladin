@@ -1649,8 +1649,8 @@ def _graph_surgery_operations(
                 op="add_connection",
                 connection={
                     "id": _unique_id(edge_id, connection_ids),
-                    "from_id": from_id,
-                    "to_id": to_id,
+                    "from": from_id,
+                    "to": to_id,
                     "type": connection_type,
                     "label": label,
                     "technology": technology,
@@ -2448,8 +2448,9 @@ def _run_refactor(
                 "transaction: \"true\" on the API. "
                 "ID safety: never hallucinate IDs. Only use component and connection IDs that "
                 "are present in the supplied graph, and only introduce new IDs by adding those "
-                "exact components/connections in the same patch. Every from_id/to_id must "
+                "exact components/connections in the same patch. Every from/to must "
                 "resolve to a real or newly added component ID. "
+                "When generating a connection, you MUST use the keys from and to. Do NOT use from_id, to_id, source, or target. "
                 "All connection IDs MUST match the regex ^cnx_[a-z0-9_]{1,40}$ and all component IDs "
                 "MUST match ^cmp_[a-z0-9_]{1,40}$. Do not use uppercase letters or dashes."
             ),
