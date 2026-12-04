@@ -256,6 +256,51 @@ export interface SecurityResult {
   findings: SecurityFinding[];
 }
 
+export interface AnalyzeAllRequest {
+  current_architecture: ArchitectureDraft;
+  peak_rps: number;
+  duration_s: number;
+  average_payload_size_kb?: number;
+  chaos_events?: ChaosEvent[];
+}
+
+export interface AnalyzeAllResult {
+  simulation: SimulationResult;
+  cost: CostResult;
+  security: SecurityResult;
+}
+
+export interface TradeOffSummary {
+  performance_improved: boolean;
+  cost_delta_usd: number;
+  security_new_issues: number;
+  description: string;
+}
+
+export interface ConstitutionalViolation {
+  rule: string;
+  severity: 'critical';
+  message: string;
+}
+
+export interface ArbitrationRequest {
+  current_architecture: ArchitectureDraft;
+  proposed_patch: PatchOperation[];
+  peak_rps?: number;
+  duration_s?: number;
+  average_payload_size_kb?: number;
+  chaos_events?: ChaosEvent[];
+}
+
+export interface ArbitrationResult {
+  accepted: boolean;
+  error: string | null;
+  violations: ConstitutionalViolation[];
+  trade_off_summary: TradeOffSummary | null;
+  before: AnalyzeAllResult | null;
+  after: AnalyzeAllResult | null;
+}
+
 export interface SecurityJobAccepted {
   job_id: string;
   state: string;

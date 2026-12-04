@@ -1,7 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiRequestError, analyzeCost, createUpdateRun, getSecurityAnalysis, runSimulation, sendAssistant, startSecurityAnalysis } from '../api/client';
-import type { AssistantRequest, SimulationResult } from '../api/types';
+import {
+  ApiRequestError,
+  analyzeAll,
+  analyzeCost,
+  arbitratePatch,
+  createUpdateRun,
+  getSecurityAnalysis,
+  runSimulation,
+  sendAssistant,
+  startSecurityAnalysis,
+} from '../api/client';
+import type { ArbitrationResult, AssistantRequest, PatchOperation, SimulationResult } from '../api/types';
 import type { ArchitectureDraft } from '../types/architecture.generated';
 
 const DRAFT = {
@@ -75,11 +85,34 @@ const SECURITY = {
   }],
 };
 
+const UNIFIED = { simulation: SIMULATION, cost: COST, security: SECURITY };
+
+const PATCH = [{
+  op: 'update_component',
+  id: 'cmp_1',
+  patch: { attributes: { replicas: '2' } },
+}] as PatchOperation[];
+
+const ARBITRATION = {
+  accepted: true,
+  error: null,
+  violations: [],
+  trade_off_summary: {
+    performance_improved: true,
+    cost_delta_usd: 150,
+    security_new_issues: 0,
+    description: 'Performance improved. Monthly cost increased by $150.00. No new critical security issues detected.',
+  },
+  before: UNIFIED,
+  after: UNIFIED,
+} as ArbitrationResult;
+
 function stubFetch(body: unknown, status = 200) {
   const mock = vi.fn(async (_input: unknown, _init?: RequestInit) => ({
     ok: status >= 200 && status < 300,
     status,
     json: async () => body,
+    text: async () => JSON.stringify(body),
   }) as Response);
   vi.stubGlobal('fetch', mock);
   return mock;
@@ -169,6 +202,41 @@ describe('analysis client', () => {
       average_payload_size_kb: 1,
     });
     expect(result).toEqual(COST);
+  });
+
+  it('posts one unified analysis request and parses all three results', async () => {
+    const fetchMock = stubFetch(UNIFIED);
+    const result = await analyzeAll(DRAFT, 1500, 30);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://127.0.0.1:8000/api/analyze-all');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      current_architecture: DRAFT,
+      peak_rps: 1500,
+      duration_s: 30,
+      average_payload_size_kb: 1,
+    });
+    expect(result).toEqual(UNIFIED);
+  });
+
+  it('posts a proposed patch to constitutional arbitration', async () => {
+    const fetchMock = stubFetch(ARBITRATION);
+    const result = await arbitratePatch(DRAFT, PATCH, 1200, 60);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://127.0.0.1:8000/api/arbitrate-patch');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      current_architecture: DRAFT,
+      proposed_patch: PATCH,
+      peak_rps: 1200,
+      duration_s: 60,
+      average_payload_size_kb: 1,
+    });
+    expect(result).toEqual(ARBITRATION);
   });
 
   it('starts a security analysis job and polls its status', async () => {

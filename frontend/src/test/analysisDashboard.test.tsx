@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import App from '../App';
@@ -88,6 +88,44 @@ const SIMULATION = {
   },
 };
 
+const COST = {
+  currency: 'USD',
+  monthly_hours: 730,
+  hourly_total_usd: 0.1,
+  monthly_total_usd: 73,
+  compute_monthly_usd: 73,
+  storage_monthly_usd: 0,
+  data_transfer_monthly_usd: 0,
+  total_monthly_bill_usd: 73,
+  pricing_source: 'offline',
+  pricing_updated_at: null,
+  items: [{
+    component_id: 'cmp_service',
+    name: 'Service',
+    type: 'service',
+    replicas: 1,
+    unit_cost_usd: 0.1,
+    hourly_cost_usd: 0.1,
+    monthly_cost_usd: 73,
+    basis: 'component.attributes.hourly_cost_usd x replicas',
+  }],
+};
+
+const SECURITY = { passed: true, findings: [] };
+
+function unifiedAnalysis(simulation: unknown = SIMULATION) {
+  return { simulation, cost: COST, security: SECURITY };
+}
+
+function jsonResponse(body: unknown): Response {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  } as Response;
+}
+
 function seedWorkspace(
   chatMessages: Array<{ id: string; role: 'user' | 'assistant'; text: string }> = [],
 ): void {
@@ -134,7 +172,7 @@ describe('analysis dashboard', () => {
     const fetchMock = vi.fn(async (_input: unknown, _init?: RequestInit) => ({
       ok: true,
       status: 200,
-      json: async () => SIMULATION,
+      json: async () => unifiedAnalysis(),
     }) as Response);
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
@@ -143,7 +181,7 @@ describe('analysis dashboard', () => {
     fireEvent.click(screen.getByTestId('run-simulation'));
 
     await waitFor(() => expect(screen.getByTestId('dashboard-panel-simulation')).toBeTruthy());
-    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/simulate$/);
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/analyze-all$/);
     expect(screen.getByTestId('simulation-summary').textContent).toContain('bottlenecks found');
     expect(screen.getByTestId('fix-bottlenecks')).toBeEnabled();
 
@@ -161,7 +199,7 @@ describe('analysis dashboard', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => SIMULATION,
+      json: async () => unifiedAnalysis(),
     }) as Response));
     render(<App />);
     fireEvent.click(screen.getByTestId('run-simulation'));
@@ -178,7 +216,7 @@ describe('analysis dashboard', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => SIMULATION,
+      json: async () => unifiedAnalysis(),
     }) as Response));
     render(<App />);
 
@@ -214,7 +252,7 @@ describe('analysis dashboard', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => directStorageSimulation,
+      json: async () => unifiedAnalysis(directStorageSimulation),
     }) as Response));
     render(<App />);
 
@@ -248,13 +286,16 @@ describe('analysis dashboard', () => {
 
   it('sends the live React Flow nodes and edges with chat requests', async () => {
     seedWorkspace();
-    const fetchMock = vi.fn(async (input: unknown, _init?: RequestInit) => ({
-      ok: true,
-      status: 200,
-      json: async () => String(input).endsWith('/api/assist')
-        ? { kind: 'chat', reply: 'Yes, the direct bypass was removed. The system is structurally sound.', operations: [] }
-        : SIMULATION,
-    }) as Response);
+    const fetchMock = vi.fn(async (input: unknown, _init?: RequestInit) => {
+      if (String(input).endsWith('/api/assist')) {
+        return jsonResponse({
+          kind: 'chat',
+          reply: 'Yes, the direct bypass was removed. The system is structurally sound.',
+          operations: [],
+        });
+      }
+      return jsonResponse(unifiedAnalysis());
+    });
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
 
@@ -279,17 +320,16 @@ describe('analysis dashboard', () => {
 
   it('keeps the canvas and a passing simulation in chat context after a run', async () => {
     seedWorkspace();
-    const fetchMock = vi.fn(async (input: unknown, _init?: RequestInit) => ({
-      ok: true,
-      status: 200,
-      json: async () => String(input).endsWith('/api/assist')
-        ? {
+    const fetchMock = vi.fn(async (input: unknown, _init?: RequestInit) => {
+      if (String(input).endsWith('/api/assist')) {
+        return jsonResponse({
           kind: 'chat',
           reply: 'The simulation health score is 100%. The architecture is structurally sound.',
           operations: [],
-        }
-        : PASSING_SIMULATION,
-    }) as Response);
+        });
+      }
+      return jsonResponse(unifiedAnalysis(PASSING_SIMULATION));
+    });
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
 
@@ -349,20 +389,49 @@ describe('analysis dashboard', () => {
     redesign_prompt: null,
   };
 
-  it('auto-applies the refactor patch and re-simulates the updated graph', async () => {
+  const TRADE_OFF = 'Performance improved. Monthly cost increased by $150.00. No new critical security issues detected.';
+  const ACCEPTED_ARBITRATION = {
+    accepted: true,
+    error: null,
+    violations: [],
+    trade_off_summary: {
+      performance_improved: true,
+      cost_delta_usd: 150,
+      security_new_issues: 0,
+      description: TRADE_OFF,
+    },
+    before: unifiedAnalysis(),
+    after: unifiedAnalysis(PASSING_SIMULATION),
+  };
+  const REJECTED_ARBITRATION = {
+    accepted: false,
+    error: 'Patch rejected by Constitutional Arbitration: Introduces critical security violation.',
+    violations: [],
+    trade_off_summary: null,
+    before: unifiedAnalysis(),
+    after: unifiedAnalysis(),
+  };
+
+  it('arbitrates the refactor patch, applies it, and shows the exact trade-off', async () => {
     seedWorkspace();
-    let simulateCalls = 0;
+    let analyzeCalls = 0;
+    let arbitrateCalls = 0;
     const fetchMock = vi.fn(async (input: unknown, _init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith('/api/assist')) {
-        return { ok: true, status: 200, json: async () => REFACTOR_RESPONSE } as Response;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => REFACTOR_RESPONSE,
+          text: async () => JSON.stringify(REFACTOR_RESPONSE),
+        } as Response;
       }
-      simulateCalls += 1;
-      return {
-        ok: true,
-        status: 200,
-        json: async () => (simulateCalls === 1 ? SIMULATION : PASSING_SIMULATION),
-      } as Response;
+      if (url.endsWith('/api/arbitrate-patch')) {
+        arbitrateCalls += 1;
+        return { ok: true, status: 200, json: async () => ACCEPTED_ARBITRATION } as Response;
+      }
+      analyzeCalls += 1;
+      return { ok: true, status: 200, json: async () => unifiedAnalysis() } as Response;
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
@@ -371,14 +440,17 @@ describe('analysis dashboard', () => {
     await waitFor(() => expect(screen.getByTestId('fix-bottlenecks')).toBeEnabled());
     fireEvent.click(screen.getByTestId('fix-bottlenecks'));
 
-    await waitFor(() => expect(simulateCalls).toBe(2));
+    await waitFor(() => expect(arbitrateCalls).toBe(1));
     const assistCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/assist'));
     expect(assistCalls).toHaveLength(1);
     const body = JSON.parse(String(assistCalls[0][1]?.body));
     expect(body.simulation.time_series.ticks).toBe(60);
     expect(body.message).toBe('Fix the bottlenecks.');
+    expect(analyzeCalls).toBe(1);
     await waitFor(() => expect(screen.getByTestId('health-score').textContent).toBe('100%'));
-    await waitFor(() => expect(screen.getByText(/Re-simulation succeeded/)).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('.chat-messages')?.textContent)
+      .toContain(`Patch applied: ${TRADE_OFF}`));
+    expect(screen.queryByTestId('analysis-error')).toBeNull();
 
     fireEvent.click(screen.getByTestId('dashboard-tab-canvas'));
     await waitFor(() => expect(
@@ -386,16 +458,102 @@ describe('analysis dashboard', () => {
     ).not.toBeNull());
   });
 
+  it('keeps the refactor button in a loading state while the Judge decides', async () => {
+    seedWorkspace();
+    let resolveArbitration: (value: unknown) => void = () => {};
+    const pendingArbitration = new Promise((resolve) => { resolveArbitration = resolve; });
+    let arbitrateCalls = 0;
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.endsWith('/api/assist')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => REFACTOR_RESPONSE,
+          text: async () => JSON.stringify(REFACTOR_RESPONSE),
+        } as Response;
+      }
+      if (url.endsWith('/api/arbitrate-patch')) {
+        arbitrateCalls += 1;
+        return { ok: true, status: 200, json: async () => pendingArbitration } as Response;
+      }
+      return { ok: true, status: 200, json: async () => unifiedAnalysis() } as Response;
+    }));
+    render(<App />);
+
+    fireEvent.click(screen.getByTestId('run-simulation'));
+    await waitFor(() => expect(screen.getByTestId('fix-bottlenecks')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('fix-bottlenecks'));
+
+    await waitFor(() => expect(arbitrateCalls).toBe(1));
+    expect(screen.getByTestId('fix-bottlenecks').textContent).toContain('Waiting for Judge');
+    expect(screen.getByTestId('fix-bottlenecks').getAttribute('aria-busy')).toBe('true');
+
+    await act(async () => { resolveArbitration(ACCEPTED_ARBITRATION); });
+    await waitFor(() => expect(screen.getByTestId('health-score').textContent).toBe('100%'));
+  });
+
+  it('rejects an unconstitutional patch without changing the canvas', async () => {
+    seedWorkspace();
+    let analyzeCalls = 0;
+    let arbitrateCalls = 0;
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.endsWith('/api/assist')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => REFACTOR_RESPONSE,
+          text: async () => JSON.stringify(REFACTOR_RESPONSE),
+        } as Response;
+      }
+      if (url.endsWith('/api/arbitrate-patch')) {
+        arbitrateCalls += 1;
+        return { ok: true, status: 200, json: async () => REJECTED_ARBITRATION } as Response;
+      }
+      analyzeCalls += 1;
+      return { ok: true, status: 200, json: async () => unifiedAnalysis() } as Response;
+    }));
+    render(<App />);
+
+    fireEvent.click(screen.getByTestId('run-simulation'));
+    await waitFor(() => expect(screen.getByTestId('fix-bottlenecks')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('fix-bottlenecks'));
+
+    await waitFor(() => expect(screen.getByTestId('analysis-error').textContent)
+      .toContain('Patch rejected by Constitutional Arbitration: Introduces critical security violation.'));
+    expect(arbitrateCalls).toBe(1);
+    expect(analyzeCalls).toBe(1);
+
+    fireEvent.click(screen.getByTestId('dashboard-tab-canvas'));
+    await waitFor(() => expect(document.querySelector('[data-layout-ready="true"]')).not.toBeNull());
+    expect(document.querySelector('[data-component-id="cmp_worker_auto_1"]')).toBeNull();
+  });
+
   it('retries graph surgery up to three times when the bottleneck remains', async () => {
     seedWorkspace();
-    let simulateCalls = 0;
+    let analyzeCalls = 0;
+    let arbitrateCalls = 0;
     const fetchMock = vi.fn(async (input: unknown, _init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith('/api/assist')) {
-        return { ok: true, status: 200, json: async () => REFACTOR_RESPONSE } as Response;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => REFACTOR_RESPONSE,
+          text: async () => JSON.stringify(REFACTOR_RESPONSE),
+        } as Response;
       }
-      simulateCalls += 1;
-      return { ok: true, status: 200, json: async () => SIMULATION } as Response;
+      if (url.endsWith('/api/arbitrate-patch')) {
+        arbitrateCalls += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ...ACCEPTED_ARBITRATION, after: unifiedAnalysis() }),
+        } as Response;
+      }
+      analyzeCalls += 1;
+      return { ok: true, status: 200, json: async () => unifiedAnalysis() } as Response;
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
@@ -406,7 +564,8 @@ describe('analysis dashboard', () => {
 
     await waitFor(() => expect(screen.getByText(/after 3 attempts/)).toBeTruthy());
     expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/assist'))).toHaveLength(3);
-    expect(simulateCalls).toBe(4);
+    expect(arbitrateCalls).toBe(3);
+    expect(analyzeCalls).toBe(1);
   });
 
   it('New chat fully resets chat, canvas, simulation and title', async () => {
@@ -415,7 +574,7 @@ describe('analysis dashboard', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => SIMULATION,
+      json: async () => unifiedAnalysis(),
     }) as Response));
     render(<App />);
 

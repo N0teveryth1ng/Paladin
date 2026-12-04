@@ -72,7 +72,40 @@ function mockSimulation(): void {
   vi.stubGlobal('fetch', vi.fn(async (_input: unknown, _init?: RequestInit) => ({
     ok: true,
     status: 200,
-    json: async () => SIMULATION,
+    json: async () => ({
+      simulation: SIMULATION,
+      cost: {
+        currency: 'USD',
+        monthly_hours: 730,
+        hourly_total_usd: 0,
+        monthly_total_usd: 0,
+        compute_monthly_usd: 0,
+        storage_monthly_usd: 0,
+        data_transfer_monthly_usd: 0,
+        total_monthly_bill_usd: 0,
+        pricing_source: 'offline',
+        pricing_updated_at: null,
+        items: [],
+      },
+      security: { passed: true, findings: [] },
+    }),
+    text: async () => JSON.stringify({
+      simulation: SIMULATION,
+      cost: {
+        currency: 'USD',
+        monthly_hours: 730,
+        hourly_total_usd: 0,
+        monthly_total_usd: 0,
+        compute_monthly_usd: 0,
+        storage_monthly_usd: 0,
+        data_transfer_monthly_usd: 0,
+        total_monthly_bill_usd: 0,
+        pricing_source: 'offline',
+        pricing_updated_at: null,
+        items: [],
+      },
+      security: { passed: true, findings: [] },
+    }),
   }) as Response));
 }
 
