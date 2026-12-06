@@ -66,6 +66,8 @@ export interface AssistantRequest {
   selected_id?: string | null;
   selected_kind?: 'component' | 'connection' | 'group' | null;
   simulation?: SimulationResult | null;
+  security?: SecurityResult | null;
+  intent?: 'refactor' | null;
 }
 
 export interface PatchOperation {
@@ -174,22 +176,6 @@ export interface ValidationSummary {
   checks: ValidationCheck[];
 }
 
-export interface NodeTimeSeries {
-  component_id: string;
-  name: string;
-  load_rps: number[];
-  latency_ms: number[];
-  queue_depth: number[];
-  utilization?: number[];
-  failed?: boolean[];
-}
-
-export interface SimulationTimeSeries {
-  tick_seconds: number;
-  ticks: number;
-  nodes: NodeTimeSeries[];
-}
-
 export interface SimulationResult {
   ok: boolean;
   peak_rps: number;
@@ -200,7 +186,6 @@ export interface SimulationResult {
   events: SimulationEvent[];
   bottlenecks: Bottleneck[];
   validation?: ValidationSummary;
-  time_series?: SimulationTimeSeries;
   chaos_killed_node_ids?: string[];
 }
 

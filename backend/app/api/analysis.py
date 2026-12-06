@@ -22,14 +22,12 @@ from app.api.models import (
     CostRequest,
     CostResult,
     NodeLoad,
-    NodeTimeSeries,
     SecurityFinding,
     SecurityRequest,
     SecurityResult,
     SimulationEvent,
     SimulationRequest,
     SimulationResult,
-    SimulationTimeSeries,
     ValidationCheck,
     ValidationSummary,
 )
@@ -1198,11 +1196,6 @@ def simulate(request: SimulationRequest) -> SimulationResult:
     max_network_latency = [0.0] * count
     max_utilization = [0.0] * count
     max_queue_depth = [0.0] * count
-    series_load: list[list[float]] = [[] for _ in range(count)]
-    series_latency: list[list[float]] = [[] for _ in range(count)]
-    series_queue_depth: list[list[float]] = [[] for _ in range(count)]
-    series_utilization: list[list[float]] = [[] for _ in range(count)]
-    series_failed: list[list[bool]] = [[] for _ in range(count)]
     failed_prev: set[str] = set()
     overflow_reported: set[str] = set()
     tick_events: list[_TickEvent] = []
@@ -1277,11 +1270,6 @@ def simulate(request: SimulationRequest) -> SimulationResult:
             network_ms = max(incoming_network_penalties[i], default=0.0)
             latency = min(compute_ms + queue_ms + network_ms, QUEUE_INSTABILITY_CAP_MS)
 
-            series_load[i].append(_round2(load))
-            series_latency[i].append(_round2(latency))
-            series_queue_depth[i].append(_round2(queue_depth[i]))
-            series_utilization[i].append(_round2(utilization))
-            series_failed[i].append(failed)
             max_load[i] = max(max_load[i], load)
             if latency >= max_latency[i]:
                 max_latency[i] = latency
@@ -1432,22 +1420,6 @@ def simulate(request: SimulationRequest) -> SimulationResult:
             ),
         )
     )
-    time_series = SimulationTimeSeries(
-        tick_seconds=tick_seconds,
-        ticks=ticks,
-        nodes=[
-            NodeTimeSeries(
-                component_id=component_ids[i],
-                name=names[i],
-                load_rps=series_load[i],
-                latency_ms=series_latency[i],
-                queue_depth=series_queue_depth[i],
-                utilization=series_utilization[i],
-                failed=series_failed[i],
-            )
-            for i in range(count)
-        ],
-    )
     return SimulationResult(
         ok=ok,
         peak_rps=request.peak_rps,
@@ -1458,7 +1430,6 @@ def simulate(request: SimulationRequest) -> SimulationResult:
         events=events,
         bottlenecks=bottlenecks,
         validation=validation,
-        time_series=time_series,
         chaos_killed_node_ids=sorted(killed_by_chaos),
     )
 

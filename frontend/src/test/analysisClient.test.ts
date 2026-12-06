@@ -284,19 +284,8 @@ describe('analysis client', () => {
     });
   });
 
-  it('posts the full simulation time series with assistant requests without mutating the caller', async () => {
-    const timeSeries = {
-      tick_seconds: 1,
-      ticks: 2,
-      nodes: [{
-        component_id: 'cmp_1',
-        name: 'Service',
-        load_rps: [1000, 1200],
-        latency_ms: [25, 30],
-        queue_depth: [0, 2],
-      }],
-    };
-    const simulation: SimulationResult = { ...SIMULATION, time_series: timeSeries };
+  it('posts the simulation result with assistant requests without mutating the caller', async () => {
+    const simulation: SimulationResult = { ...SIMULATION };
     const request: AssistantRequest = {
       message: 'Fix the bottlenecks.',
       messages: [],
@@ -310,10 +299,10 @@ describe('analysis client', () => {
     expect(JSON.parse(String(init?.body))).toEqual({
       message: 'Fix the bottlenecks.',
       messages: [],
-      simulation: { ...SIMULATION, time_series: timeSeries },
+      simulation: { ...SIMULATION },
     });
     expect(request.simulation).toBe(simulation);
-    expect(request.simulation?.time_series).toEqual(timeSeries);
+    expect('time_series' in (JSON.parse(String(init?.body)).simulation ?? {})).toBe(false);
   });
 
   it('maps error bodies to ApiRequestError', async () => {

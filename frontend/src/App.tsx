@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { Activity, CircleDollarSign, History, MessagesSquare, Pause, Pencil, Play, Plus, RefreshCw, ShieldCheck, Skull, Sparkles, Star, Terminal, Trash2, Workflow, X, Zap } from 'lucide-react';
+import { Activity, CircleDollarSign, History, MessagesSquare, Pencil, Plus, RefreshCw, ShieldCheck, Skull, Sparkles, Star, Terminal, Trash2, Workflow, X, Zap } from 'lucide-react';
 
 import { Button } from '../components/ui/button';
 import { Input, Textarea } from '../components/ui/input';
@@ -43,7 +43,7 @@ import { ErrorBoundary } from './render/ErrorBoundary';
 import { PromptBox } from './render/PromptBox';
 import { RunStatus } from './render/RunStatus';
 import { SidePanel } from './render/SidePanel';
-import { Sparkline } from './render/Sparkline';
+
 import type { Selection } from './render/selection';
 import { Toolbar } from './render/Toolbar';
 
@@ -62,7 +62,6 @@ interface ChatMessage {
 
 type RunIntent = 'create' | 'update';
 type DashboardTab = 'canvas' | 'simulation' | 'cost' | 'security' | 'chaos';
-type TelemetryMetric = 'queue_depth' | 'latency_ms';
 type MetricTone = 'neutral' | 'good' | 'warn' | 'bad';
 
 const DASHBOARD_TABS: Array<{ id: DashboardTab; label: string; icon: typeof Workflow }> = [
@@ -659,9 +658,6 @@ export default function App() {
   const [importKind, setImportKind] = useState<'readme' | 'openapi' | 'terraform' | 'docker-compose' | 'repo-tree' | 'other'>('readme');
   const [dashboardTab, setDashboardTab] = useState<DashboardTab>('canvas');
   const [simulation, setSimulation] = useState<SimulationResult | null>(null);
-  const [playbackTick, setPlaybackTick] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [telemetryMetric, setTelemetryMetric] = useState<TelemetryMetric>('queue_depth');
   const [costAnalysis, setCostAnalysis] = useState<CostResult | null>(null);
   const [securityAnalysis, setSecurityAnalysis] = useState<SecurityResult | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
@@ -865,8 +861,6 @@ export default function App() {
 
   const applyUnifiedAnalysis = useCallback((result: AnalyzeAllResult): void => {
     setSimulation(result.simulation);
-    setPlaybackTick(0);
-    setIsPlaying(false);
     setCostAnalysis(result.cost);
     setSecurityAnalysis(result.security);
     setAnalysisError(null);
@@ -1621,6 +1615,7 @@ export default function App() {
       selected_id: selection?.id ?? null,
       selected_kind: selection?.kind === 'edge' ? 'connection' : (selection?.kind ?? null),
       simulation: simulation ?? null,
+      security: securityAnalysis ?? null,
     })
       .then(async (response) => {
         setPlanStep('planning');
@@ -1748,7 +1743,7 @@ export default function App() {
         setPlanStep('idle');
       })
       .finally(() => setChatBusy(false));
-  }, [chatMessages, committed.layout, entry.draft, positions, selection, simulation, submit, updateChatMessage, runUnifiedAnalysis]);
+  }, [chatMessages, committed.layout, entry.draft, positions, selection, simulation, securityAnalysis, submit, updateChatMessage, runUnifiedAnalysis]);
   sendChatMessageRef.current = sendChatMessage;
 
   const runRefactorAgent = useCallback(async (): Promise<void> => {
@@ -1777,22 +1772,31 @@ export default function App() {
     setChatBusy(true);
     setRefactorBusy(true);
     setPlanStep('classifying');
+    let baseDraft = entry.draft;
     let currentDraft = entry.draft;
     let currentSimulation = simulation;
+    let currentSecurity = securityAnalysis;
+    let accumulatedOps: any[] = [];
     let lastTradeOffText = '';
+    let lastRejectionReason: string | null = null;
 
     try {
       for (let attempt = 1; attempt <= REFACTOR_MAX_ATTEMPTS; attempt += 1) {
         setPlanStep('planning');
         updateChatMessage(assistantId, {
-          text: `Refactor attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS}: computing graph surgery from the simulation telemetry…`,
+          text: lastRejectionReason !== null
+            ? `Refactor attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS}: addressing Judge rejection.`
+            : `Refactor attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS}: computing graph surgery from the simulation telemetry.`,
           status: 'working',
           activity: 'chat',
         });
         const response = await sendAssistant({
-          message: attempt === 1
-            ? REFACTOR_PROMPT
-            : `Retry ${attempt}/${REFACTOR_MAX_ATTEMPTS}: the previous refactor did not resolve the bottlenecks. Apply the computed graph surgery patch to the updated design.`,
+          message:
+            attempt === 1
+              ? REFACTOR_PROMPT
+              : lastRejectionReason !== null
+                ? `Retry ${attempt}/${REFACTOR_MAX_ATTEMPTS}: The previous patch was rejected by Constitutional Arbitration: ${lastRejectionReason}. You MUST return a small_edit patch with operations. Do not return an empty patch. Generate a new patch that specifically addresses this rejection.`
+                : `Retry ${attempt}/${REFACTOR_MAX_ATTEMPTS}: the previous refactor did not resolve the bottlenecks. You MUST return a small_edit patch with operations. Do not return an empty patch. Apply the computed graph surgery patch to the updated design.`,
           messages: history,
           current_architecture: currentDraft,
           canvas_graph: canvasGraphRef.current
@@ -1800,8 +1804,19 @@ export default function App() {
           selected_id: selection?.id ?? null,
           selected_kind: selection?.kind === 'edge' ? 'connection' : (selection?.kind ?? null),
           simulation: currentSimulation,
+          security: currentSecurity,
+          intent: 'refactor',
         });
         if (response.operations.length === 0) {
+          if (response.kind === 'chat' && response.reply.trim().length > 0) {
+            updateChatMessage(assistantId, {
+              text: response.reply,
+              status: 'complete',
+              activity: 'chat',
+            });
+            setPlanStep('idle');
+            return;
+          }
           throw new Error('The assistant returned no patch operations.');
         }
 
@@ -1817,6 +1832,20 @@ export default function App() {
         if (!judged.accepted) {
           const rejection = judged.error ?? 'Patch rejected by Constitutional Arbitration.';
           setAnalysisError(rejection);
+          lastRejectionReason = rejection;
+          // Reset to a clean base state; rejected ops must never contaminate the next attempt.
+          accumulatedOps = [];
+          currentDraft = baseDraft;
+          currentSimulation = simulation;
+          currentSecurity = securityAnalysis;
+          if (attempt < REFACTOR_MAX_ATTEMPTS) {
+            updateChatMessage(assistantId, {
+              text: `${rejection} Retrying with Judge feedback (${attempt}/${REFACTOR_MAX_ATTEMPTS}).`,
+              status: 'working',
+              activity: 'chat',
+            });
+            continue;
+          }
           updateChatMessage(assistantId, {
             text: `${rejection} The diagram was not changed.`,
             status: 'failed',
@@ -1825,8 +1854,11 @@ export default function App() {
           setPlanStep('idle');
           return;
         }
+        lastRejectionReason = null;
+        currentSecurity = judged.after?.security ?? currentSecurity;
 
-        const nextDraft = normalizeDraftForAnalysis(applyPatchOperations(currentDraft, response.operations));
+        const acceptedOps = [...accumulatedOps, ...response.operations];
+        const nextDraft = normalizeDraftForAnalysis(applyPatchOperations(baseDraft, acceptedOps));
         refactorDraftRef.current = nextDraft;
         setPlanStep('applying');
         await commitStructure(nextDraft);
@@ -1842,8 +1874,11 @@ export default function App() {
 
         const nextSimulation = after.simulation;
         const resolved = refactorResolved(currentSimulation, nextSimulation);
+        baseDraft = nextDraft;
         currentDraft = nextDraft;
+        accumulatedOps = [];
         currentSimulation = nextSimulation;
+        currentSecurity = after.security;
         lastTradeOffText = judged.trade_off_summary !== null
           ? `Patch applied: ${judged.trade_off_summary.description}`
           : 'Patch applied.';
@@ -1890,7 +1925,7 @@ export default function App() {
       setChatBusy(false);
     }
   }, [
-    applyUnifiedAnalysis, chatBusy, chaosEvents, locked, simulation, chatMessages, entry.draft,
+    applyUnifiedAnalysis, chatBusy, chaosEvents, locked, simulation, securityAnalysis, chatMessages, entry.draft,
     committed.layout, positions, selection, peakRps, durationS, commitStructure,
     updateChatMessage, runUnifiedAnalysis,
   ]);
@@ -1975,35 +2010,15 @@ export default function App() {
     || validationChecks.some((check) => check.status === 'fail' && check.severity === 'critical')
   );
 
-  const telemetrySeries = simulation?.time_series ?? null;
-  const telemetryTicks = telemetrySeries?.ticks ?? 0;
-  const telemetryTickSeconds = telemetrySeries?.tick_seconds ?? 1;
-  const activeTick = telemetryTicks > 0 ? Math.min(playbackTick, telemetryTicks - 1) : 0;
-  // Without playback the chart reads its last recorded sample; scrubbing or
-  // playing switches the readout to the selected tick.
-  const telemetryDisplayTick = !isPlaying && playbackTick === 0 && telemetryTicks > 0
-    ? telemetryTicks - 1
-    : activeTick;
-  const failedNodeIds = useMemo(
-    () => (telemetrySeries?.nodes ?? [])
-      .filter((node) => node.failed?.[activeTick] === true)
-      .map((node) => node.component_id),
-    [telemetrySeries, activeTick],
-  );
-
-  useEffect(() => {
-    if (!isPlaying || telemetryTicks <= 0) return;
-    const timer = window.setInterval(() => {
-      setPlaybackTick((current) => Math.min(current + 1, telemetryTicks - 1));
-    }, 200);
-    return () => window.clearInterval(timer);
-  }, [isPlaying, telemetryTicks, simulation]);
-
-  useEffect(() => {
-    if (isPlaying && telemetryTicks > 0 && playbackTick >= telemetryTicks - 1) {
-      setIsPlaying(false);
+  const failedNodeIds = useMemo(() => {
+    if (simulation === null) return [];
+    const failed = new Set<string>(simulation.chaos_killed_node_ids ?? []);
+    for (const b of simulation.bottlenecks ?? []) failed.add(b.component_id);
+    for (const load of simulation.node_loads ?? []) {
+      if (load.bottleneck) failed.add(load.component_id);
     }
-  }, [isPlaying, playbackTick, telemetryTicks]);
+    return [...failed];
+  }, [simulation]);
 
   return (
     <div
@@ -2245,7 +2260,7 @@ export default function App() {
                 disabled={simulationBusy || locked}
                 className="inline-flex h-7 items-center gap-1.5 rounded-md bg-accent px-2.5 text-[12px] font-medium text-accent-fg transition-colors duration-100 hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60 disabled:pointer-events-none disabled:opacity-40"
               >
-                <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                <Activity className="h-3 w-3" aria-hidden="true" />
                 Run simulation
               </button>
             </div>
@@ -2258,43 +2273,6 @@ export default function App() {
           ) : null}
           {dashboardTab === 'canvas' ? (
           <>
-          {telemetryTicks > 0 ? (
-            <div data-testid="playback-bar" className="flex shrink-0 items-center gap-3 border-b border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] px-4 py-2">
-              <Button
-                type="button"
-                size="xs"
-                variant="secondary"
-                data-testid="playback-play"
-                aria-label={isPlaying ? 'Pause telemetry' : 'Play telemetry'}
-                onClick={() => setIsPlaying((current) => !current)}
-                className="border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] font-medium text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-[#3A3A3A]"
-              >
-                {isPlaying ? <Pause className="h-3 w-3 fill-current" aria-hidden="true" /> : <Play className="h-3 w-3 fill-current" aria-hidden="true" />}
-                {isPlaying ? 'Pause' : 'Play'}
-              </Button>
-              <Input
-                type="range"
-                data-testid="playback-slider"
-                aria-label="Telemetry tick"
-                min={0}
-                max={telemetryTicks - 1}
-                value={playbackTick}
-                onChange={(event) => {
-                  setIsPlaying(false);
-                  setPlaybackTick(Number(event.target.value));
-                }}
-                className="h-1.5 w-40 cursor-pointer accent-accent p-0"
-              />
-              <span data-testid="playback-tick" className="text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">
-                {activeTick}/{telemetryTicks - 1} · {formatMetric(activeTick * telemetryTickSeconds)}s
-              </span>
-              {failedNodeIds.length > 0 ? (
-                <span data-testid="playback-failed" className="text-[11px] tabular-nums text-danger">
-                  {failedNodeIds.length} failed
-                </span>
-              ) : null}
-            </div>
-          ) : null}
           <div className="canvas-stage relative min-h-0 flex-1">
             {layoutError !== null ? (
               <div className="canvas-toast absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-[11px] text-danger" role="alert">
@@ -2317,7 +2295,8 @@ export default function App() {
                 selection={selection}
                 bottleneckIds={simulation?.bottlenecks.map((b) => b.component_id) ?? []}
                 killedNodeIds={simulation?.chaos_killed_node_ids ?? []}
-                telemetry={{ tick: activeTick, playing: isPlaying, failedNodeIds }}
+                failedNodeIds={failedNodeIds}
+                simulationRan={simulation !== null}
                 onSelect={(kind, id) => setSelection({ kind, id })}
                 onClearSelection={() => setSelection(null)}
                 onPositionChange={updatePosition}
@@ -2526,70 +2505,6 @@ export default function App() {
                   </div>
                 </PanelCard>
 
-                <PanelCard label="Live telemetry" meta={telemetrySeries === null ? undefined : `${telemetryTicks} ticks`} bodyClassName="p-4">
-                  {telemetrySeries === null ? (
-                    <EmptyState title="No telemetry" detail="Run a simulation to generate per-tick data." />
-                  ) : (
-                    <>
-                      <div className="mb-3 flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="secondary"
-                          data-testid="telemetry-metric-queue"
-                          aria-pressed={telemetryMetric === 'queue_depth'}
-                          onClick={() => setTelemetryMetric('queue_depth')}
-                          className="border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] font-medium text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-[#3A3A3A]"
-                        >
-                          Queue depth
-                        </Button>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="secondary"
-                          data-testid="telemetry-metric-latency"
-                          aria-pressed={telemetryMetric === 'latency_ms'}
-                          onClick={() => setTelemetryMetric('latency_ms')}
-                          className="border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] font-medium text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-[#3A3A3A]"
-                        >
-                          Latency
-                        </Button>
-                        <span className="ml-auto text-[11px] text-gray-400 dark:text-zinc-500">
-                          Tick {telemetryDisplayTick}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                        {telemetrySeries.nodes.map((node) => {
-                          const values = telemetryMetric === 'queue_depth' ? node.queue_depth : node.latency_ms;
-                          const current = values[telemetryDisplayTick] ?? values[values.length - 1] ?? 0;
-                          return (
-                            <div key={node.component_id} data-testid={`telemetry-node-${node.component_id}`} className="rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] p-3">
-                              <div className="flex items-baseline justify-between gap-2">
-                                <div className="min-w-0">
-                                  <span className="block truncate text-[12px] font-medium text-gray-900 dark:text-white">{node.name}</span>
-                                  <span className="mt-0.5 block truncate font-mono text-[11px] text-gray-400 dark:text-zinc-500">{node.component_id}</span>
-                                </div>
-                                <span className="shrink-0 text-[12px] font-medium tabular-nums text-gray-900 dark:text-white">
-                                  {formatMetric(current, telemetryMetric === 'latency_ms' ? 1 : 0)}
-                                  <span className="ml-1 text-[11px] font-normal text-gray-500 dark:text-zinc-400">{telemetryMetric === 'latency_ms' ? 'ms' : 'rps'}</span>
-                                </span>
-                              </div>
-                              <div className="mt-2 h-14 w-full" style={{ height: 56 }}>
-                                <Sparkline
-                                  values={values}
-                                  label={telemetryMetric}
-                                  tone={telemetryMetric === 'queue_depth' ? 'indigo' : 'amber'}
-                                  height={56}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-                </PanelCard>
-
                 <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#1E1E1E]">
                   <div className="flex items-center gap-2 border-b border-gray-200 dark:border-white/10 px-3 py-2">
                     <Terminal className="h-3.5 w-3.5 text-gray-500 dark:text-zinc-400" aria-hidden="true" />
@@ -2690,7 +2605,7 @@ export default function App() {
               {simulation?.chaos_killed_node_ids && simulation.chaos_killed_node_ids.length > 0 ? (
                 <PanelCard label="Chaos impact" meta={`${simulation.chaos_killed_node_ids.length} killed`} bodyClassName="p-3">
                   <p className="m-0 text-[11px] leading-relaxed text-gray-500 dark:text-zinc-400">
-                    Killed nodes: <span className="font-mono text-danger">{simulation.chaos_killed_node_ids.join(', ')}</span>. Observe cascading failures in Simulation and on the Canvas playback.
+                    Killed nodes: <span className="font-mono text-danger">{simulation.chaos_killed_node_ids.join(', ')}</span>. Observe cascading failures in Simulation and on the Canvas.
                   </p>
                 </PanelCard>
               ) : null}

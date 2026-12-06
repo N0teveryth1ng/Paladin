@@ -29,11 +29,7 @@ import { ArchitectureEdge, CROSS_REGION_COLOR, type ArchitectureFlowEdge } from 
 export type SelectionKind = 'component' | 'group' | 'edge';
 const EMPTY_POSITIONS: Record<string, { x: number; y: number }> = {};
 const EMPTY_BOTTLENECK_IDS: string[] = [];
-const EMPTY_TELEMETRY: { tick: number; playing: boolean; failedNodeIds: string[] } = {
-  tick: 0,
-  playing: false,
-  failedNodeIds: [],
-};
+const EMPTY_FAILED_IDS: string[] = [];
 
 const nodeTypes = {
   component: ComponentNode,
@@ -59,7 +55,8 @@ export interface CanvasProps {
   selection?: Selection;
   bottleneckIds?: string[];
   killedNodeIds?: string[];
-  telemetry?: { tick: number; playing: boolean; failedNodeIds: string[] };
+  failedNodeIds?: string[];
+  simulationRan?: boolean;
   onSelect: (kind: SelectionKind, id: string) => void;
   onClearSelection: () => void;
   onPositionChange?: (id: string, position: { x: number; y: number }) => void;
@@ -96,7 +93,8 @@ function CanvasInner({
   selection = null,
   bottleneckIds = EMPTY_BOTTLENECK_IDS,
   killedNodeIds = EMPTY_BOTTLENECK_IDS,
-  telemetry = EMPTY_TELEMETRY,
+  failedNodeIds = EMPTY_FAILED_IDS,
+  simulationRan = false,
   onSelect,
   onClearSelection,
   onPositionChange = () => {},
@@ -167,8 +165,8 @@ function CanvasInner({
   const selectedEndpointIds = new Set(selectedEdge ? [selectedEdge.from, selectedEdge.to] : []);
   const bottleneckSet = useMemo(() => new Set(bottleneckIds), [bottleneckIds]);
   const killedSet = useMemo(() => new Set(killedNodeIds), [killedNodeIds]);
-  const failedSet = useMemo(() => new Set(telemetry.failedNodeIds), [telemetry.failedNodeIds]);
-  // Stable across selection/playback/telemetry updates; changes only when ELK
+  const failedSet = useMemo(() => new Set(failedNodeIds), [failedNodeIds]);
+  // Stable across selection/telemetry updates; changes only when ELK
   // produces new geometry, so ViewController refits after layout updates.
   const layoutKey = useMemo(
     () => result.nodes.map((node) => `${node.id}:${node.x}:${node.y}:${node.width}:${node.height}`).join('|'),
@@ -191,6 +189,7 @@ function CanvasInner({
               failed: failedSet.has(layoutNode.id),
               killed: killedSet.has(layoutNode.id),
               cascading: failedSet.has(layoutNode.id) && !killedSet.has(layoutNode.id),
+              passed: simulationRan && !failedSet.has(layoutNode.id) && !killedSet.has(layoutNode.id),
             }
           : { node: layoutNode, theme },
       width: Math.max(200, Math.min(240, layoutNode.width)),
@@ -201,7 +200,7 @@ function CanvasInner({
       parentId: layoutNode.parentId ?? undefined,
       zIndex: layoutNode.kind === 'group' ? 0 : 1,
     })),
-    [result, issues, theme, locked, positions, selection, bottleneckSet, killedSet, failedSet],
+    [result, issues, theme, locked, positions, selection, bottleneckSet, killedSet, failedSet, simulationRan],
   );
 
   const initialEdges = useMemo<ArchitectureFlowEdge[]>(
@@ -239,7 +238,6 @@ function CanvasInner({
           edge: layoutEdge,
           issues: issuesFor(issues, layoutEdge.id),
           parallelIndex,
-          playback: telemetry.playing === true,
           sourceBounds: source === undefined ? null : {
             x: source.absoluteX,
             y: source.absoluteY,
@@ -258,7 +256,7 @@ function CanvasInner({
         });
       });
     },
-    [result, issues, locked, telemetry.playing],
+    [result, issues, locked],
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(initialNodes);
