@@ -35,7 +35,7 @@ export function PromptBox({
 
   return (
     <form
-      className="mx-3 mb-3 mt-auto flex items-end gap-2 rounded-lg border border-gray-200 bg-white p-2 shadow-sm transition-colors duration-100 focus-within:border-gray-300 dark:border-white/10 dark:bg-[#252525] dark:focus-within:border-white/20"
+      className="mx-3 my-3 flex items-end gap-2 rounded-lg border border-gray-200 bg-white p-2 shadow-sm transition-colors duration-100 focus-within:border-gray-300 dark:border-white/10 dark:bg-[#252525] dark:focus-within:border-white/20"
       data-testid="prompt-box"
       onSubmit={submit}
     >

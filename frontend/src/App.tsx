@@ -2154,7 +2154,7 @@ export default function App() {
                 </div>
               ) : null}
 
-              <div ref={chatMessagesRef} className="chat-scrollbar chat-messages flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4" aria-live="polite">
+              <div ref={chatMessagesRef} className="chat-scrollbar chat-messages flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 pb-24" aria-live="polite">
                 {chatMessages.length === 0 ? (
                   <div className="chat-welcome flex items-start gap-2.5">
                     <span className="assistant-mark mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md bg-gray-200 text-[11px] font-medium text-gray-700 dark:bg-[#333333] dark:text-zinc-200" aria-hidden="true">P</span>
@@ -2206,7 +2206,9 @@ export default function App() {
                   {PLAN_LABELS[planStep]}
                 </div>
               ) : null}
-              <PromptBox disabled={locked || chatBusy} onSubmit={sendChatMessage} />
+              <div className="shrink-0 border-t border-gray-200 bg-white dark:border-white/10 dark:bg-[#1E1E1E]">
+                <PromptBox disabled={locked || chatBusy} onSubmit={sendChatMessage} />
+              </div>
             </section>
           ) : null}
         </aside>

@@ -23,11 +23,11 @@ describe('compact toolbar', () => {
     renderToolbar();
 
     expect(screen.getByRole('group', { name: 'File' })).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'Edit' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Design' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'History' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'View and export' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Settings' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Edit' })).toBeNull();
     expect(screen.getByTestId('theme-button')).toHaveAttribute('aria-label', 'Toggle theme');
   });
 
@@ -101,18 +101,15 @@ describe('compact toolbar', () => {
       />,
     );
 
-    expect(screen.getByRole('group', { name: 'File' })).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'Edit' })).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'Design' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'History' })).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'View and export' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Settings' })).toBeTruthy();
     expect(screen.getByTestId('toolbar')).toBeTruthy();
     expect(screen.getByTestId('new-design')).toBeTruthy();
     expect(screen.getByTestId('open-design')).toBeTruthy();
-    expect(screen.getByTestId('undo-button')).toBeTruthy();
-    expect(screen.getByTestId('redo-button')).toBeTruthy();
-    expect(screen.getByTestId('templates-button')).toBeTruthy();
+    expect(screen.queryByTestId('undo-button')).toBeNull();
+    expect(screen.queryByTestId('redo-button')).toBeNull();
+    expect(screen.queryByTestId('templates-button')).toBeNull();
+    expect(screen.queryByTestId('more-tools-button')).toBeNull();
     expect(screen.getByTestId('import-source-button')).toBeTruthy();
     expect(screen.getByTestId('review-button')).toBeTruthy();
     expect(screen.getByTestId('checkpoint-button')).toBeTruthy();
@@ -124,8 +121,9 @@ describe('compact toolbar', () => {
     expect(screen.getByTestId('theme-button')).toBeTruthy();
     expect(screen.getByTestId('sidebar-toggle')).toBeTruthy();
 
-    const fileGroup = screen.getByRole('group', { name: 'File' });
-    expect(fileGroup.className).toContain('grid-cols-2');
+    const grid = screen.getByTestId('palette-primary-grid');
+    expect(grid.className).toContain('grid-cols-4');
+    expect(grid.className).toContain('gap-4');
   });
 
   it('renders collapsed palette variant with a 1-column grid', () => {
@@ -142,12 +140,12 @@ describe('compact toolbar', () => {
       />,
     );
 
-    const fileGroup = screen.getByRole('group', { name: 'File' });
-    expect(fileGroup.className).toContain('grid-cols-1');
+    const grid = screen.getByTestId('palette-primary-grid');
+    expect(grid.className).toContain('grid-cols-1');
     expect(screen.getByTestId('toolbar')).toBeTruthy();
   });
 
-  it('renders a compact 2-row palette grid with eight square icon buttons', () => {
+  it('renders a clean palette grid without template/undo/redo/more buttons', () => {
     render(
       <Toolbar
         variant="palette"
@@ -165,33 +163,41 @@ describe('compact toolbar', () => {
         onTheme={() => {}}
         onFit={() => {}}
         onDownload={() => {}}
+        onReview={() => {}}
+        onCheckpoint={() => {}}
+        onReset={() => {}}
+        onCopy={() => {}}
+        onCopyImage={() => {}}
       />,
     );
 
     const grid = screen.getByTestId('palette-primary-grid');
     expect(grid.className).toContain('grid-cols-4');
-    const primaryButtons = Array.from(grid.querySelectorAll('button')).filter(
-      (button) => button.closest('[data-testid="more-tools-panel"]') === null,
-    );
-    expect(primaryButtons).toHaveLength(8);
-    expect(primaryButtons.map((button) => button.getAttribute('data-testid'))).toEqual([
+    expect(grid.className).toContain('gap-4');
+
+    const ids = Array.from(grid.querySelectorAll('button')).map((button) => button.getAttribute('data-testid'));
+    expect(ids).toEqual([
       'new-design',
       'open-design',
       'quick-save',
-      'undo-button',
-      'redo-button',
-      'templates-button',
       'import-source-button',
+      'fit-button',
       'export-menu-button',
+      'review-button',
+      'checkpoint-button',
+      'reset-canvas-button',
+      'copy-diagram',
+      'copy-image',
     ]);
-    for (const button of primaryButtons) {
-      expect(button.className).toContain('h-8');
-      expect(button.className).toContain('w-8');
-      expect(button.querySelector('svg')?.getAttribute('class')).toContain('h-4 w-4');
+    for (const button of Array.from(grid.querySelectorAll('button'))) {
+      expect(button.className).toContain('h-9');
+      expect(button.className).toContain('w-9');
+      expect(button.querySelector('svg')?.getAttribute('class')).toContain('h-5 w-5');
     }
 
-    expect(screen.getByTestId('more-tools-panel').hasAttribute('hidden')).toBe(true);
-    fireEvent.click(screen.getByTestId('more-tools-button'));
-    expect(screen.getByTestId('more-tools-panel').hasAttribute('hidden')).toBe(false);
+    expect(screen.queryByTestId('undo-button')).toBeNull();
+    expect(screen.queryByTestId('redo-button')).toBeNull();
+    expect(screen.queryByTestId('templates-button')).toBeNull();
+    expect(screen.queryByTestId('more-tools-button')).toBeNull();
   });
 });
