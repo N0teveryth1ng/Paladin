@@ -204,7 +204,8 @@ describe('analysis dashboard', () => {
     fireEvent.click(screen.getByTestId('run-simulation'));
     await waitFor(() => expect(screen.getByTestId('simulation-summary')).toBeTruthy());
 
-    fireEvent.click(screen.getByTestId('new-design'));
+    fireEvent.click(screen.getByTestId('sidebar-menu-button'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New design' }));
     expect(screen.queryByTestId('simulation-summary')).toBeNull();
     fireEvent.click(screen.getByTestId('dashboard-tab-simulation'));
     expect(screen.getByTestId('dashboard-panel-simulation').textContent).toContain('No simulation has been run');
@@ -565,6 +566,8 @@ describe('analysis dashboard', () => {
     await waitFor(() => expect(screen.getByTestId('fix-bottlenecks')).toBeEnabled());
     fireEvent.click(screen.getByTestId('fix-bottlenecks'));
 
+    await waitFor(() => expect(screen.getByText('Something went wrong.')).toBeTruthy());
+    fireEvent.click(screen.getByLabelText('Toggle error details'));
     await waitFor(() => expect(screen.getByText(/after 3 attempts/)).toBeTruthy());
     expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/assist'))).toHaveLength(3);
     expect(arbitrateCalls).toBe(3);
