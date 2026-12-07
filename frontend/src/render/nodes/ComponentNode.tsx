@@ -11,7 +11,7 @@ import { getNodeIcon } from '../iconRegistry';
 import { accentFor, typeLabel } from '../theme';
 import type { ComponentType } from '../../types/architecture.generated';
 
-const TYPE_ICON_COLORS: Partial<Record<ComponentType, { light: string; dark: string }>> = {
+export const TYPE_ICON_COLORS: Partial<Record<ComponentType, { light: string; dark: string }>> = {
   service: { light: '#2563EB', dark: '#60A5FA' },
   api_gateway: { light: '#2563EB', dark: '#60A5FA' },
   load_balancer: { light: '#2563EB', dark: '#60A5FA' },
@@ -40,7 +40,7 @@ const TYPE_ICON_COLORS: Partial<Record<ComponentType, { light: string; dark: str
   secrets_manager: { light: '#E11D48', dark: '#FB7185' },
 };
 
-function iconColorForType(type: ComponentType, isDark: boolean): string {
+export function iconColorForType(type: ComponentType, isDark: boolean): string {
   const c = TYPE_ICON_COLORS[type];
   if (c) return isDark ? c.dark : c.light;
   return isDark ? '#94A3B8' : '#475569';

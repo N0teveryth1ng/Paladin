@@ -1819,7 +1819,7 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
             findings.append(
                 SecurityFinding(
                     rule="missing_waf",
-                    severity="warning",
+                    severity="critical",
                     title="Missing WAF",
                     message="API Gateway is missing a Web Application Firewall (WAF).",
                     recommendation="Place a WAF in front of the API gateway to filter malicious traffic.",
@@ -1852,7 +1852,8 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
 
     for connection in connections:
         protocol = _connection_protocol(connection)
-        if protocol in INSECURE_PROTOCOLS and connection.id not in critical_connections:
+        tech = str(getattr(connection, "technology", "") or "").strip().lower()
+        if protocol in INSECURE_PROTOCOLS and connection.id not in critical_connections and tech not in {"http", "sql", "tcp", "sql/tcp"}:
             findings.append(
                 SecurityFinding(
                     rule="unencrypted_service_traffic",
@@ -1891,6 +1892,50 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
                 )
             )
 
+    # Overly Permissive Auth: client connects directly to a service without passing through an api_gateway or auth_provider.
+    for connection in connections:
+        source_type = types.get(connection.from_)
+        target_type = types.get(connection.to)
+        if source_type == "client" and target_type == "service":
+            findings.append(
+                SecurityFinding(
+                    rule="overly_permissive_auth",
+                    severity="critical",
+                    title="Overly permissive auth path",
+                    message=(
+                        f"Client {connection.from_!r} connects directly to service {connection.to!r} "
+                        f"via {connection.id!r} without passing through an API gateway or auth provider."
+                    ),
+                    recommendation="Route client traffic through an API gateway and auth provider before the service.",
+                    category="access_control",
+                    component_id=connection.to,
+                    connection_id=connection.id,
+                )
+            )
+
+    # Missing Encryption in Transit: any edge explicitly using http or sql/tcp is critical.
+    for connection in connections:
+        tech = str(getattr(connection, "technology", "") or "").strip().lower()
+        if tech in {"http", "sql", "tcp", "sql/tcp"}:
+            if connection.id in critical_connections:
+                continue
+            critical_connections.add(connection.id)
+            findings.append(
+                SecurityFinding(
+                    rule="missing_encryption_in_transit",
+                    severity="critical",
+                    title="Missing encryption in transit",
+                    message=(
+                        f"Connection {connection.id!r} uses insecure technology {tech!r} "
+                        f"between {connection.from_!r} and {connection.to!r}."
+                    ),
+                    recommendation="Use TLS/HTTPS (or an encrypted driver) for this connection.",
+                    category="network",
+                    component_id=connection.to if connection.to in by_id else None,
+                    connection_id=connection.id,
+                )
+            )
+
     auth_providers = [
         component.id for component in components if types[component.id] == "auth_provider"
     ]
@@ -1903,7 +1948,7 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
         findings.append(
             SecurityFinding(
                 rule="missing_auth_provider",
-                severity="warning",
+                severity="critical",
                 title="No explicit auth provider",
                 message=f"No auth_provider is present for {protected[0]!r}.",
                 recommendation="Add an auth_provider and make the gateway/service verify its tokens.",

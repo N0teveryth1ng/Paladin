@@ -235,6 +235,7 @@ class AssistantRequest(BaseModel):
     simulation: SimulationResult | None = None
     security: SecurityResult | None = None
     intent: Literal["refactor"] | None = None
+    violations: list[ConstitutionalViolation] = Field(default_factory=list)
 
 
 class PatchOperation(BaseModel):

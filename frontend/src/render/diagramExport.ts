@@ -1,7 +1,6 @@
-import { getNodesBounds, getViewportForBounds } from "@xyflow/react";
+import { getNodesBounds } from "@xyflow/react";
 import { toPng } from "html-to-image";
 import type { LayoutResult } from "../layout/layoutTypes";
-
 
 function mermaidId(value: string): string {
   return `n_${value.replace(/[^a-zA-Z0-9_]/g, "_")}`;
@@ -39,7 +38,6 @@ function downloadBlob(blob: Blob, name: string): void {
 }
 
 function showNotice(message: string): void {
-  // lightweight non-blocking notice
   const el = document.createElement("div");
   el.textContent = message;
   el.style.position = "fixed";
@@ -56,13 +54,20 @@ function showNotice(message: string): void {
   window.setTimeout(() => el.remove(), 2400);
 }
 
-type CaptureResult = { blob: Blob; scaled: boolean; width: number; height: number };
+type CaptureResult = { blob: Blob; scaled: boolean; width: number; height: number; pixelRatio: number; transform: string; bounds: { x: number; y: number; width: number; height: number } };
 
-async function captureCanvasPng(layout: LayoutResult, theme: "light" | "dark"): Promise<CaptureResult | null> {
-  const viewportEl = document.querySelector(".react-flow__viewport") as HTMLElement | null;
-  const flowEl = document.querySelector(".react-flow") as HTMLElement | null;
-  if (!viewportEl || !flowEl) return null;
+export type CapturePlan = {
+  bounds: { x: number; y: number; width: number; height: number };
+  cssWidth: number;
+  cssHeight: number;
+  pixelRatio: number;
+  outputWidth: number;
+  outputHeight: number;
+  transform: string;
+  scaled: boolean;
+};
 
+export function computeCapturePlan(layout: LayoutResult): CapturePlan | null {
   const nodes = layout.nodes.map((n) => ({
     id: n.id,
     position: { x: n.absoluteX, y: n.absoluteY },
@@ -70,27 +75,42 @@ async function captureCanvasPng(layout: LayoutResult, theme: "light" | "dark"): 
     height: n.height,
   }));
   if (nodes.length === 0) return null;
-
   const bounds = getNodesBounds(nodes as any);
   const padding = 32;
-  const minWidth = 2000;
-  const baseWidth = Math.max(minWidth, Math.ceil(bounds.width + padding * 2));
-  const baseHeight = Math.max(600, Math.ceil((baseWidth * (bounds.height + padding * 2)) / Math.max(1, bounds.width + padding * 2)));
+  // Output size comes ONLY from graph bounds + 32px padding on each side.
+  const cssWidth = Math.max(1, Math.ceil(bounds.width + padding * 2));
+  const cssHeight = Math.max(1, Math.ceil(bounds.height + padding * 2));
 
-  // Fit whole graph into base dimensions
-  const vp = getViewportForBounds(bounds, baseWidth, baseHeight, 0.1, 2, padding);
-
-  const maxDimension = 8192;
+  // Legibility: default pixelRatio 2. Narrow graph content (<800px) is upscaled by pixelRatio, never by adding space.
   let pixelRatio = 2;
-  const outW = baseWidth * pixelRatio;
-  const outH = baseHeight * pixelRatio;
+  if (bounds.width < 800) {
+    pixelRatio = Math.max(2, Math.ceil(2000 / Math.max(1, cssWidth)));
+  }
+  // Cap longest side at 8192px when possible, but never go below pixelRatio 2.
+  const maxSide = Math.max(cssWidth, cssHeight);
   let scaled = false;
-  if (outW > maxDimension || outH > maxDimension) {
-    pixelRatio = Math.min(maxDimension / baseWidth, maxDimension / baseHeight);
+  if (maxSide * pixelRatio > 8192) {
+    const capped = 8192 / maxSide;
+    pixelRatio = capped >= 2 ? capped : 2;
     scaled = true;
   }
-  const finalW = Math.round(baseWidth * pixelRatio);
-  const finalH = Math.round(baseHeight * pixelRatio);
+
+  const outputWidth = Math.round(cssWidth * pixelRatio);
+  const outputHeight = Math.round(cssHeight * pixelRatio);
+  // Place graph at scale 1 with 32px padding; no container/window/viewport sizing.
+  const tx = -bounds.x + padding;
+  const ty = -bounds.y + padding;
+  const transform = `translate(${tx}px, ${ty}px) scale(1)`;
+  return { bounds, cssWidth, cssHeight, pixelRatio, outputWidth, outputHeight, transform, scaled };
+}
+
+async function captureCanvasPng(layout: LayoutResult, theme: "light" | "dark"): Promise<CaptureResult | null> {
+  const viewportEl = document.querySelector(".react-flow__viewport") as HTMLElement | null;
+  const flowEl = document.querySelector(".react-flow") as HTMLElement | null;
+  if (!viewportEl || !flowEl) return null;
+
+  const plan = computeCapturePlan(layout);
+  if (!plan) return null;
 
   await (document as any).fonts?.ready;
 
@@ -100,47 +120,44 @@ async function captureCanvasPng(layout: LayoutResult, theme: "light" | "dark"): 
   const prevTheme = viewportEl.getAttribute("data-theme");
   viewportEl.setAttribute("data-theme", theme);
   const computed = getComputedStyle(root);
-  const varNames = ["--background","--foreground","--card","--border","--muted","--muted-foreground","--accent","--danger","--success","--warning","--surface","--surface-2","--line","--text","--text-muted","--primary"];
-  const prevVars: Record<string,string> = {};
-  for (const name of varNames) {
+  const prevVars: Record<string, string> = {};
+  const copyVar = (name: string) => {
     const v = computed.getPropertyValue(name).trim();
-    if (v) { prevVars[name] = viewportEl.style.getPropertyValue(name); viewportEl.style.setProperty(name, v); }
-  }
-  // also copy any --paladin* / --color* / --radius* vars
+    if (v && !(name in prevVars)) { prevVars[name] = viewportEl.style.getPropertyValue(name); viewportEl.style.setProperty(name, v); }
+  };
+  for (const name of ["--background","--foreground","--card","--border","--muted","--muted-foreground","--accent","--danger","--success","--warning","--surface","--surface-2","--line","--text","--text-muted","--primary"]) copyVar(name);
   for (let i = 0; i < computed.length; i++) {
     const name = computed[i];
-    if (name.startsWith("--paladin") || name.startsWith("--color-") || name.startsWith("--radius")) {
-      const v = computed.getPropertyValue(name).trim();
-      if (v && !(name in prevVars)) { prevVars[name] = viewportEl.style.getPropertyValue(name); viewportEl.style.setProperty(name, v); }
-    }
+    if (name.startsWith("--paladin") || name.startsWith("--color-") || name.startsWith("--radius")) copyVar(name);
   }
+
   let dataUrl: string;
   try {
-  dataUrl = await toPng(viewportEl, {
-    backgroundColor: bg,
-    width: baseWidth,
-    height: baseHeight,
-    pixelRatio,
-    style: {
-      width: `${baseWidth}px`,
-      height: `${baseHeight}px`,
-      transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})`,
-      transformOrigin: "0 0",
-    },
-    filter: (node) => {
-      if (!(node instanceof HTMLElement)) return true;
-      const cls = node.className?.toString?.() ?? "";
-      if (cls.includes("react-flow__controls")) return false;
-      if (cls.includes("react-flow__minimap")) return false;
-      if (cls.includes("react-flow__panel")) return false;
-      if (cls.includes("react-flow__attribution")) return false;
-      if (cls.includes("react-flow__handle")) return false;
-      if (cls.includes("react-flow__resize-control")) return false;
-      if (cls.includes("react-flow__edgeupdater")) return false;
-      if (node.getAttribute?.("data-testid") === "selection-toolbar") return false;
-      return true;
-    },
-  });
+    dataUrl = await toPng(viewportEl, {
+      backgroundColor: bg,
+      width: plan.cssWidth,
+      height: plan.cssHeight,
+      pixelRatio: plan.pixelRatio,
+      style: {
+        width: `${plan.cssWidth}px`,
+        height: `${plan.cssHeight}px`,
+        transform: plan.transform,
+        transformOrigin: "0 0",
+      },
+      filter: (node) => {
+        if (!(node instanceof HTMLElement)) return true;
+        const cls = node.className?.toString?.() ?? "";
+        if (cls.includes("react-flow__controls")) return false;
+        if (cls.includes("react-flow__minimap")) return false;
+        if (cls.includes("react-flow__panel")) return false;
+        if (cls.includes("react-flow__attribution")) return false;
+        if (cls.includes("react-flow__handle")) return false;
+        if (cls.includes("react-flow__resize-control")) return false;
+        if (cls.includes("react-flow__edgeupdater")) return false;
+        if (node.getAttribute?.("data-testid") === "selection-toolbar") return false;
+        return true;
+      },
+    });
   } finally {
     if (prevTheme === null) viewportEl.removeAttribute("data-theme"); else viewportEl.setAttribute("data-theme", prevTheme);
     for (const [name, v] of Object.entries(prevVars)) {
@@ -150,7 +167,7 @@ async function captureCanvasPng(layout: LayoutResult, theme: "light" | "dark"): 
 
   const res = await fetch(dataUrl);
   const blob = await res.blob();
-  return { blob, scaled, width: finalW, height: finalH };
+  return { blob, scaled: plan.scaled, width: plan.outputWidth, height: plan.outputHeight, pixelRatio: plan.pixelRatio, transform: plan.transform, bounds: plan.bounds };
 }
 
 export async function downloadPng(layout: LayoutResult, theme: "light" | "dark"): Promise<void> {
@@ -186,10 +203,7 @@ export async function copyPngToClipboard(layout: LayoutResult, theme: "light" | 
   }
 }
 
-// Keep SVG export as a real capture? For now provide PNG only per task (Copy image / Download PNG).
-// "Copy as SVG" only if toSvg works with no extra dependency - html-to-image has toSvg but can be flaky.
 export async function downloadSvg(_layout: LayoutResult, _theme: "light" | "dark"): Promise<void> {
-  // fallback to PNG download; legacy name kept for callers
   return downloadPng(_layout, _theme);
 }
 

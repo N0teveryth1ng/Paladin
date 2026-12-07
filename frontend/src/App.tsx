@@ -91,8 +91,9 @@ const SEVERITY_ORDER: Record<SecurityFinding['severity'], number> = {
   info: 2,
 };
 
-function formatMetric(value: number, decimals = 0): string {
-  return value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+function formatMetric(value: number | undefined | null, decimals = 0): string {
+  const safe = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  return safe.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
 function utilizationPercent(utilization: number): number {
@@ -1873,14 +1874,13 @@ export default function App() {
     let accumulatedOps: any[] = [];
     let lastTradeOffText = '';
     let lastRejectionReason: string | null = null;
+    let lastViolations: any[] = [];
 
     try {
       for (let attempt = 1; attempt <= REFACTOR_MAX_ATTEMPTS; attempt += 1) {
         setPlanStep('planning');
         updateChatMessage(assistantId, {
-          text: lastRejectionReason !== null
-            ? `Refactor attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS}: addressing Judge rejection.`
-            : `Refactor attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS}: computing graph surgery from the simulation telemetry.`,
+          text: 'Refactoring the design…',
           status: 'working',
           activity: 'chat',
         });
@@ -1900,6 +1900,7 @@ export default function App() {
           simulation: currentSimulation,
           security: currentSecurity,
           intent: 'refactor',
+          violations: lastViolations,
         });
         const ops2 = Array.isArray(response.operations) ? response.operations : [];
         if (ops2.length === 0) {
@@ -1928,14 +1929,16 @@ export default function App() {
           const rejection = judged.error ?? 'Patch rejected by Constitutional Arbitration.';
           setAnalysisError(rejection);
           lastRejectionReason = rejection;
+          lastViolations = Array.isArray(judged.violations) ? judged.violations : [];
           // Reset to a clean base state; rejected ops must never contaminate the next attempt.
           accumulatedOps = [];
           currentDraft = baseDraft;
           currentSimulation = simulation;
           currentSecurity = securityAnalysis;
           if (attempt < REFACTOR_MAX_ATTEMPTS) {
+            console.warn(`[Refactorer] attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS} rejected: ${rejection}`, lastViolations);
             updateChatMessage(assistantId, {
-              text: `${rejection} Retrying with Judge feedback (${attempt}/${REFACTOR_MAX_ATTEMPTS}).`,
+              text: 'Refactoring the design…',
               status: 'working',
               activity: 'chat',
             });
@@ -1950,6 +1953,7 @@ export default function App() {
           return;
         }
         lastRejectionReason = null;
+        lastViolations = [];
         currentSecurity = judged.after?.security ?? currentSecurity;
 
         const acceptedOps = [...accumulatedOps, ...ops2];
@@ -1990,8 +1994,9 @@ export default function App() {
         }
 
         if (attempt < REFACTOR_MAX_ATTEMPTS) {
+          console.warn(`[Refactorer] attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS} did not resolve bottlenecks (${nextSimulation.validation?.health_score ?? 0}% health, ${nextSimulation.bottlenecks.length} bottleneck(s))`);
           updateChatMessage(assistantId, {
-            text: `${lastTradeOffText}\n\nRefactor attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS} did not resolve the bottlenecks (${nextSimulation.validation?.health_score ?? 0}% health, ${nextSimulation.bottlenecks.length} bottleneck(s)). Retrying with the updated graph…`,
+            text: 'Refactoring the design…',
             status: 'working',
             activity: 'chat',
           });
@@ -2683,7 +2688,7 @@ export default function App() {
                               <span className="mt-0.5 block text-[11px] text-gray-400 dark:text-zinc-500">Compute: {formatMetric(computeMs, 1)}ms, Queue: {formatMetric(queueMs, 1)}ms, Network: {formatMetric(networkMs, 1)}ms</span>
                             </td>
                             <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">{formatMetric(load.replicas)}</td>
-                            <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">${load.hourly_cost_usd.toFixed(2)}</td>
+                            <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">${(typeof load.hourly_cost_usd === 'number' ? load.hourly_cost_usd : 0).toFixed(2)}</td>
                           </tr>
                           );
                         })}

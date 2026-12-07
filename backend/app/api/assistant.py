@@ -1319,7 +1319,7 @@ def _comprehensive_repairs(request: AssistantRequest) -> tuple[TopologyRepair, .
             comp_id = getattr(finding, "component_id", None)
             conn_id = getattr(finding, "connection_id", None)
 
-            if rule == "missing_auth_provider" or (severity == "critical" and "auth" in rule):
+            if rule == "missing_auth_provider" or (severity == "critical" and "auth" in rule and "overly_permissive" not in rule):
                 target_api = comp_id if comp_id in by_id else (api_gateways[0] if api_gateways else None)
                 key = ("auth_provider", target_api, None)
                 if target_api and not auth_present and key not in existing_strategies:
@@ -1337,10 +1337,27 @@ def _comprehensive_repairs(request: AssistantRequest) -> tuple[TopologyRepair, .
                     auth_present = True
                 continue
 
+            if rule == "missing_waf":
+                target_api = comp_id if comp_id in by_id else (api_gateways[0] if api_gateways else None)
+                key = ("waf", target_api, None)
+                if target_api and key not in existing_strategies:
+                    repairs.append(
+                        TopologyRepair(
+                            rule=rule,
+                            component_id=target_api,
+                            strategy="waf",
+                            region=_raw_component_region(by_id[target_api], draft),
+                            peak_load_rps=peak_load_of(target_api),
+                            reason=f"Security finding {rule!r}: add a WAF and connect it in front of the API Gateway.",
+                        )
+                    )
+                    existing_strategies.add(key)
+                continue
+
             if severity != "critical":
                 continue
 
-            if rule in {"public_subnet_exposure", "client_direct_data_store"}:
+            if rule in {"public_subnet_exposure", "client_direct_data_store", "overly_permissive_auth"}:
                 if conn_id and conn_id in connection_by_id:
                     key = ("remove_connection", conn_id, conn_id)
                     if key not in existing_strategies:
@@ -1357,7 +1374,7 @@ def _comprehensive_repairs(request: AssistantRequest) -> tuple[TopologyRepair, .
                         removed_security_conns.add(conn_id)
                 continue
 
-            if rule in {"unencrypted_data_store", "plaintext_external_traffic", "unencrypted_service_traffic"}:
+            if rule in {"unencrypted_data_store", "plaintext_external_traffic", "unencrypted_service_traffic", "missing_encryption_in_transit"}:
                 if conn_id and conn_id in connection_by_id and conn_id not in removed_security_conns:
                     key = ("secure_connection", conn_id, conn_id)
                     if key not in existing_strategies:
@@ -2096,6 +2113,38 @@ def _graph_surgery_operations(
                 "Topology repair: authentication", "oidc", refs, rationale,
                 "async",
             )
+        elif repair.strategy == "waf":
+            counter["repair_waf"] += 1
+            waf_id = _unique_id(
+                f"cmp_waf_auto_{counter['repair_waf']}", component_ids
+            )
+            waf_attributes = dict(DEFAULT_ATTRIBUTES["waf"])
+            if repair.peak_load_rps > float(waf_attributes["capacity_rps"]):
+                waf_attributes["capacity_rps"] = str(int(math.ceil(repair.peak_load_rps)))
+            if source_region:
+                waf_attributes["region"] = source_region
+            operations.append(
+                PatchOperation(
+                    op="add_component",
+                    component={
+                        "id": waf_id,
+                        "type": "waf",
+                        "name": f"WAF {counter['repair_waf']}",
+                        "technology": "WAF",
+                        "description": rationale,
+                        "attributes": waf_attributes,
+                        "requirement_refs": refs,
+                        "assumed": True,
+                        "rationale": rationale,
+                    },
+                )
+            )
+            add_edge(
+                waf_id, repair.component_id,
+                f"cnx_waf_auto_{counter['repair_waf']}",
+                "Topology repair: WAF protection", "https", refs, rationale,
+                "sync",
+            )
         elif repair.strategy == "async_cross_region":
             connection_id = repair.target_id
             if connection_id is None or connection_id not in connection_by_id:
@@ -2221,7 +2270,7 @@ def _graph_surgery_operations(
                 add_edge(
                     client_id, lb_id,
                     f"cnx_lb_in_{counter['repair_lb']}_{client_id}",
-                    "Topology repair: client to load balancer", "http", refs,
+                    "Topology repair: client to load balancer", "tls", refs,
                     rationale, edge_type,
                 )
             lb_region = api_region
@@ -2233,7 +2282,7 @@ def _graph_surgery_operations(
             add_edge(
                 lb_id, repair.component_id,
                 f"cnx_lb_out_{counter['repair_lb']}",
-                "Topology repair: load balancer to API", "http", refs, rationale,
+                "Topology repair: load balancer to API", "tls", refs, rationale,
                 edge_type,
             )
     return operations
@@ -2547,6 +2596,100 @@ def _run_refactor(
             redesign_prompt=None,
         )
     plan = _graph_surgery_plan(request)
+
+    # Structured rejection convergence: force plan to address Judge violations explicitly.
+    violation_rules = {
+        str(getattr(v, "rule", "") or "")
+        for v in (getattr(request, "violations", None) or [])
+    }
+    if violation_rules:
+        draft = request.current_architecture
+        by_id = {c.id: c for c in (draft.components if draft is not None else [])}
+        connections = list(draft.connections) if draft is not None else []
+        conn_by_id = {c.id: c for c in connections}
+        existing = {(r.strategy, r.component_id, r.target_id) for r in plan.topology_repairs}
+        extra_repairs: list[TopologyRepair] = []
+
+        def _add_repair(repair: TopologyRepair) -> None:
+            key = (repair.strategy, repair.component_id, repair.target_id)
+            if key in existing:
+                return
+            existing.add(key)
+            extra_repairs.append(repair)
+
+        # Map violations to concrete connection-level repairs.
+        if "no_public_database_exposure" in violation_rules:
+            for conn in connections:
+                src = by_id.get(conn.from_)
+                tgt = by_id.get(conn.to)
+                if src is None or tgt is None:
+                    continue
+                st = _component_type(src)
+                tt = _component_type(tgt)
+                is_public_db = (
+                    (st in {"client", "api_gateway"} and tt in {"database", "cache"})
+                    or (st == "client" and tt in {"database", "cache", "object_storage", "search_index"})
+                    or (tt == "client" and st in {"database", "cache", "object_storage", "search_index"})
+                )
+                if is_public_db:
+                    _add_repair(TopologyRepair(
+                        rule="no_public_database_exposure",
+                        component_id=tgt.id,
+                        strategy="remove_connection",
+                        target_id=conn.id,
+                        reason=f"Judge violation no_public_database_exposure: remove insecure direct connection {conn.id!r}.",
+                    ))
+
+        if "critical_security:unencrypted_data_store" in violation_rules or "unencrypted_data_store" in violation_rules:
+            for conn in connections:
+                tgt = by_id.get(conn.to)
+                src = by_id.get(conn.from_)
+                if tgt is None or src is None:
+                    continue
+                tt = _component_type(tgt)
+                if tt not in DATA_STORE_TYPES:
+                    continue
+                protocol = _connection_protocol(conn)
+                if protocol is None or protocol in INSECURE_PROTOCOLS:
+                    _add_repair(TopologyRepair(
+                        rule="unencrypted_data_store",
+                        component_id=tgt.id,
+                        strategy="secure_connection",
+                        target_id=conn.id,
+                        reason=f"Judge violation unencrypted_data_store: secure connection {conn.id!r} with TLS.",
+                    ))
+
+        # Generic fallback: if a critical_security:* violation names a rule but we couldn't map it,
+        # use matching security findings from request/security.
+        for rule in violation_rules:
+            if not rule.startswith("critical_security:"):
+                continue
+            raw_rule = rule.split(":", 1)[1]
+            if raw_rule == "unencrypted_data_store":
+                continue
+            for finding in getattr(request.security, "findings", []) or []:
+                frule = str(getattr(finding, "rule", "") or "")
+                if frule != raw_rule:
+                    continue
+                conn_id = getattr(finding, "connection_id", None)
+                comp_id = getattr(finding, "component_id", None)
+                if conn_id and conn_id in conn_by_id:
+                    strategy = "secure_connection" if "unencrypt" in raw_rule or "plaintext" in raw_rule else "remove_connection"
+                    _add_repair(TopologyRepair(
+                        rule=raw_rule,
+                        component_id=str(comp_id or getattr(conn_by_id[conn_id], "to", "") or ""),
+                        strategy=strategy,
+                        target_id=str(conn_id),
+                        reason=f"Judge violation {rule}: apply {strategy} for {conn_id!r}.",
+                    ))
+
+        if extra_repairs:
+            plan = SurgeryPlan(
+                targets=plan.targets,
+                fallbacks=plan.fallbacks,
+                topology_repairs=(*plan.topology_repairs, *extra_repairs),
+            )
+
     resolution_issues = _plan_resolution_hard_issues(request, plan)
     if resolution_issues:
         print(

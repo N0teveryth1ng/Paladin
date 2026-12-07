@@ -68,6 +68,7 @@ export interface AssistantRequest {
   simulation?: SimulationResult | null;
   security?: SecurityResult | null;
   intent?: 'refactor' | null;
+  violations?: ConstitutionalViolation[];
 }
 
 export interface PatchOperation {
