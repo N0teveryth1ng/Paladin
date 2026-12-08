@@ -8,11 +8,13 @@ Source of truth: `AI-Native System Design Whiteboard Refined Scope and Core Dire
 
 
 # Arch
+ Light Mode:
+ <img width="7106" height="2616" alt="image" src="https://github.com/user-attachments/assets/286d9afc-5f00-4ab8-9cd7-1a230fdb5561" />
+ 
+ 
  Dark Mode:
  <img width="7106" height="2616" alt="image" src="https://github.com/user-attachments/assets/5a753b88-dcb8-4f34-a74c-9906192dc84b" />
 
- Light Mode:
- <img width="7106" height="2616" alt="image" src="https://github.com/user-attachments/assets/286d9afc-5f00-4ab8-9cd7-1a230fdb5561" />
 
 
 
