@@ -22,14 +22,12 @@ from app.api.models import (
     CostRequest,
     CostResult,
     NodeLoad,
-    NodeTimeSeries,
     SecurityFinding,
     SecurityRequest,
     SecurityResult,
     SimulationEvent,
     SimulationRequest,
     SimulationResult,
-    SimulationTimeSeries,
     ValidationCheck,
     ValidationSummary,
 )
@@ -1198,11 +1196,6 @@ def simulate(request: SimulationRequest) -> SimulationResult:
     max_network_latency = [0.0] * count
     max_utilization = [0.0] * count
     max_queue_depth = [0.0] * count
-    series_load: list[list[float]] = [[] for _ in range(count)]
-    series_latency: list[list[float]] = [[] for _ in range(count)]
-    series_queue_depth: list[list[float]] = [[] for _ in range(count)]
-    series_utilization: list[list[float]] = [[] for _ in range(count)]
-    series_failed: list[list[bool]] = [[] for _ in range(count)]
     failed_prev: set[str] = set()
     overflow_reported: set[str] = set()
     tick_events: list[_TickEvent] = []
@@ -1277,11 +1270,6 @@ def simulate(request: SimulationRequest) -> SimulationResult:
             network_ms = max(incoming_network_penalties[i], default=0.0)
             latency = min(compute_ms + queue_ms + network_ms, QUEUE_INSTABILITY_CAP_MS)
 
-            series_load[i].append(_round2(load))
-            series_latency[i].append(_round2(latency))
-            series_queue_depth[i].append(_round2(queue_depth[i]))
-            series_utilization[i].append(_round2(utilization))
-            series_failed[i].append(failed)
             max_load[i] = max(max_load[i], load)
             if latency >= max_latency[i]:
                 max_latency[i] = latency
@@ -1432,22 +1420,6 @@ def simulate(request: SimulationRequest) -> SimulationResult:
             ),
         )
     )
-    time_series = SimulationTimeSeries(
-        tick_seconds=tick_seconds,
-        ticks=ticks,
-        nodes=[
-            NodeTimeSeries(
-                component_id=component_ids[i],
-                name=names[i],
-                load_rps=series_load[i],
-                latency_ms=series_latency[i],
-                queue_depth=series_queue_depth[i],
-                utilization=series_utilization[i],
-                failed=series_failed[i],
-            )
-            for i in range(count)
-        ],
-    )
     return SimulationResult(
         ok=ok,
         peak_rps=request.peak_rps,
@@ -1458,7 +1430,6 @@ def simulate(request: SimulationRequest) -> SimulationResult:
         events=events,
         bottlenecks=bottlenecks,
         validation=validation,
-        time_series=time_series,
         chaos_killed_node_ids=sorted(killed_by_chaos),
     )
 
@@ -1848,7 +1819,7 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
             findings.append(
                 SecurityFinding(
                     rule="missing_waf",
-                    severity="warning",
+                    severity="critical",
                     title="Missing WAF",
                     message="API Gateway is missing a Web Application Firewall (WAF).",
                     recommendation="Place a WAF in front of the API gateway to filter malicious traffic.",
@@ -1881,7 +1852,8 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
 
     for connection in connections:
         protocol = _connection_protocol(connection)
-        if protocol in INSECURE_PROTOCOLS and connection.id not in critical_connections:
+        tech = str(getattr(connection, "technology", "") or "").strip().lower()
+        if protocol in INSECURE_PROTOCOLS and connection.id not in critical_connections and tech not in {"http", "sql", "tcp", "sql/tcp"}:
             findings.append(
                 SecurityFinding(
                     rule="unencrypted_service_traffic",
@@ -1920,6 +1892,50 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
                 )
             )
 
+    # Overly Permissive Auth: client connects directly to a service without passing through an api_gateway or auth_provider.
+    for connection in connections:
+        source_type = types.get(connection.from_)
+        target_type = types.get(connection.to)
+        if source_type == "client" and target_type == "service":
+            findings.append(
+                SecurityFinding(
+                    rule="overly_permissive_auth",
+                    severity="critical",
+                    title="Overly permissive auth path",
+                    message=(
+                        f"Client {connection.from_!r} connects directly to service {connection.to!r} "
+                        f"via {connection.id!r} without passing through an API gateway or auth provider."
+                    ),
+                    recommendation="Route client traffic through an API gateway and auth provider before the service.",
+                    category="access_control",
+                    component_id=connection.to,
+                    connection_id=connection.id,
+                )
+            )
+
+    # Missing Encryption in Transit: any edge explicitly using http or sql/tcp is critical.
+    for connection in connections:
+        tech = str(getattr(connection, "technology", "") or "").strip().lower()
+        if tech in {"http", "sql", "tcp", "sql/tcp"}:
+            if connection.id in critical_connections:
+                continue
+            critical_connections.add(connection.id)
+            findings.append(
+                SecurityFinding(
+                    rule="missing_encryption_in_transit",
+                    severity="critical",
+                    title="Missing encryption in transit",
+                    message=(
+                        f"Connection {connection.id!r} uses insecure technology {tech!r} "
+                        f"between {connection.from_!r} and {connection.to!r}."
+                    ),
+                    recommendation="Use TLS/HTTPS (or an encrypted driver) for this connection.",
+                    category="network",
+                    component_id=connection.to if connection.to in by_id else None,
+                    connection_id=connection.id,
+                )
+            )
+
     auth_providers = [
         component.id for component in components if types[component.id] == "auth_provider"
     ]
@@ -1932,7 +1948,7 @@ def analyze_security(request: SecurityRequest) -> SecurityResult:
         findings.append(
             SecurityFinding(
                 rule="missing_auth_provider",
-                severity="warning",
+                severity="critical",
                 title="No explicit auth provider",
                 message=f"No auth_provider is present for {protected[0]!r}.",
                 recommendation="Add an auth_provider and make the gateway/service verify its tokens.",

@@ -27,9 +27,9 @@ function formatMetric(value: number, digits = 0): string {
 }
 
 function latestLatency(simulation: SimulationResult | null | undefined, componentId: string): number | null {
-  const series = simulation?.time_series?.nodes.find((node) => node.component_id === componentId);
-  if (!series || series.latency_ms.length === 0) return null;
-  const value = series.latency_ms[series.latency_ms.length - 1];
+  const load = simulation?.node_loads.find((node) => node.component_id === componentId);
+  if (!load) return null;
+  const value = load.latency_ms;
   return Number.isFinite(value) ? value : null;
 }
 

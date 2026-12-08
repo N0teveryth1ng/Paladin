@@ -393,10 +393,6 @@ function normalizeSimulationIds(value: unknown, remap: Map<string, string>): voi
       mapField(check, 'connection_ids', remap);
     }
   }
-  const seriesNodes = isRecord(value.time_series) ? value.time_series.nodes : [];
-  for (const seriesNode of Array.isArray(seriesNodes) ? seriesNodes : []) {
-    if (isRecord(seriesNode)) mapField(seriesNode, 'component_id', remap);
-  }
   mapField(value, 'chaos_killed_node_ids', remap);
 }
 

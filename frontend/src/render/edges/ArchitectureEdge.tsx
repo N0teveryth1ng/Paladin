@@ -22,7 +22,6 @@ export interface ArchitectureEdgeData extends Record<string, unknown> {
   parallelIndex: number;
   sourceBounds: LayoutBox | null;
   targetBounds: LayoutBox | null;
-  playback?: boolean;
 }
 
 // Registered under React Flow's `smoothstep` and `step` edge types so every
@@ -128,11 +127,7 @@ export function ArchitectureEdge(props: EdgeProps<ArchitectureFlowEdge>) {
           selected && !crossRegion && 'stroke-accent',
         )}
       />
-      {data.playback === true ? (
-        <circle data-testid="telemetry-packet" r={3.5} fill="#38bdf8" className="telemetry-packet">
-          <animateMotion dur="1.1s" repeatCount="indefinite" path={path} />
-        </circle>
-      ) : null}
+
       <EdgeLabelRenderer>
         <div
           className={cn(

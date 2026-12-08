@@ -11,7 +11,7 @@ import { getNodeIcon } from '../iconRegistry';
 import { accentFor, typeLabel } from '../theme';
 import type { ComponentType } from '../../types/architecture.generated';
 
-const TYPE_ICON_COLORS: Partial<Record<ComponentType, { light: string; dark: string }>> = {
+export const TYPE_ICON_COLORS: Partial<Record<ComponentType, { light: string; dark: string }>> = {
   service: { light: '#2563EB', dark: '#60A5FA' },
   api_gateway: { light: '#2563EB', dark: '#60A5FA' },
   load_balancer: { light: '#2563EB', dark: '#60A5FA' },
@@ -40,7 +40,7 @@ const TYPE_ICON_COLORS: Partial<Record<ComponentType, { light: string; dark: str
   secrets_manager: { light: '#E11D48', dark: '#FB7185' },
 };
 
-function iconColorForType(type: ComponentType, isDark: boolean): string {
+export function iconColorForType(type: ComponentType, isDark: boolean): string {
   const c = TYPE_ICON_COLORS[type];
   if (c) return isDark ? c.dark : c.light;
   return isDark ? '#94A3B8' : '#475569';
@@ -55,6 +55,7 @@ export interface ComponentNodeData extends Record<string, unknown> {
   failed?: boolean;
   killed?: boolean;
   cascading?: boolean;
+  passed?: boolean;
 }
 
 export type ComponentFlowNode = Node<ComponentNodeData, 'component'>;
@@ -72,6 +73,7 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
   const killed = data.killed === true;
   const cascading = data.cascading === true || (data.failed === true && !killed);
   const alerted = data.bottleneck === true || cascading;
+  const passed = data.passed === true && !killed && !alerted;
   const isDark = theme === 'dark';
   const iconColor = iconColorForType(component.type, isDark);
 
@@ -81,7 +83,7 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
         'component-node group relative flex h-full w-full min-w-[200px] items-center rounded-lg border px-3 py-3 transition-all duration-150',
         'bg-white border-gray-200 text-gray-900 dark:bg-[#1E1E1E] dark:border-white/10 dark:text-white',
         'shadow-md',
-        !killed && !alerted && 'hover:-translate-y-0.5 hover:scale-[1.02] hover:border-cyan-400/80 hover:shadow-[0_0_0_1px_rgba(34,211,238,0.45),0_14px_30px_rgba(0,0,0,0.38)]',
+        !killed && !alerted && !passed && 'hover:-translate-y-0.5 hover:scale-[1.02] hover:border-cyan-400/80 hover:shadow-[0_0_0_1px_rgba(34,211,238,0.45),0_14px_30px_rgba(0,0,0,0.38)]',
         component.assumed && 'assumed border-dashed',
         data.connectedToSelection && 'connected-to-selection ring-2 ring-cyan-400/60',
         cascading && 'telemetry-failed',
@@ -94,10 +96,11 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
       data-failed={data.failed === true ? '1' : undefined}
       data-killed={killed ? '1' : undefined}
       data-cascading={cascading ? '1' : undefined}
+      data-passed={passed ? '1' : undefined}
       role="group"
       aria-label={`${component.name}, ${typeLabel(component.type)}, ${
         component.technology ?? 'no technology'
-      }${killed ? ', killed by chaos' : ''}${data.bottleneck ? ', bottleneck' : ''}${cascading ? ', cascading failure' : ''}`}
+      }${killed ? ', killed by chaos' : ''}${data.bottleneck ? ', bottleneck' : ''}${cascading ? ', cascading failure' : ''}${passed ? ', passed simulation' : ''}`}
       style={{
         width: node.width,
         height: node.height,
@@ -116,6 +119,10 @@ export function ComponentNode({ data }: NodeProps<ComponentFlowNode>) {
           background: 'rgba(127,29,29,0.55)',
           boxShadow: '0 0 0 2px rgba(239,68,68,0.75), 0 0 28px rgba(239,68,68,0.35)',
           animation: cascading ? 'paladin-chaos-wave 1.2s ease-in-out infinite' : undefined,
+        } : passed ? {
+          borderColor: '#22c55e',
+          background: isDark ? 'rgba(20,83,45,0.35)' : 'rgba(220,252,231,0.9)',
+          boxShadow: '0 0 0 1px rgba(34,197,94,0.55), 0 0 18px rgba(34,197,94,0.18)',
         } : {
           background: isDark ? '#1E1E1E' : '#FFFFFF',
           color: isDark ? '#FFFFFF' : '#111827',

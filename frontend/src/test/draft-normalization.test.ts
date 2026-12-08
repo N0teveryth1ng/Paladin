@@ -108,17 +108,6 @@ function simulationWithBadIds(): SimulationResult {
         connection_ids: ['edge_1'],
       }],
     },
-    time_series: {
-      tick_seconds: 1,
-      ticks: 1,
-      nodes: [{
-        component_id: 'c_api',
-        name: 'API',
-        load_rps: [1200],
-        latency_ms: [25],
-        queue_depth: [2],
-      }],
-    },
     chaos_killed_node_ids: ['c_db'],
   };
 }
@@ -217,7 +206,6 @@ describe('shared draft normalization', () => {
     expect(simulation.bottlenecks[0].component_id).toBe('cmp_api');
     expect(simulation.validation?.checks[0].component_ids).toEqual(['cmp_api']);
     expect(simulation.validation?.checks[0].connection_ids).toEqual(['cnx_1']);
-    expect(simulation.time_series?.nodes[0].component_id).toBe('cmp_api');
     expect(simulation.chaos_killed_node_ids).toEqual(['cmp_db']);
 
     expect(request.selected_id).toBe('c_api');

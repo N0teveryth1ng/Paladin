@@ -36,7 +36,6 @@ const SIMULATION = {
     dropped_rps: 700,
     recommendation: 'Add replicas',
   }],
-  time_series: { tick_seconds: 1, ticks: 60, nodes: [] },
   validation: {
     health_score: 85,
     critical_total: 9,
@@ -205,7 +204,8 @@ describe('analysis dashboard', () => {
     fireEvent.click(screen.getByTestId('run-simulation'));
     await waitFor(() => expect(screen.getByTestId('simulation-summary')).toBeTruthy());
 
-    fireEvent.click(screen.getByTestId('new-design'));
+    fireEvent.click(screen.getByTestId('sidebar-menu-button'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New design' }));
     expect(screen.queryByTestId('simulation-summary')).toBeNull();
     fireEvent.click(screen.getByTestId('dashboard-tab-simulation'));
     expect(screen.getByTestId('dashboard-panel-simulation').textContent).toContain('No simulation has been run');
@@ -444,7 +444,8 @@ describe('analysis dashboard', () => {
     const assistCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/assist'));
     expect(assistCalls).toHaveLength(1);
     const body = JSON.parse(String(assistCalls[0][1]?.body));
-    expect(body.simulation.time_series.ticks).toBe(60);
+    expect(body.simulation.duration_s).toBe(60);
+    expect(body.simulation.time_series).toBeUndefined();
     expect(body.message).toBe('Fix the bottlenecks.');
     expect(analyzeCalls).toBe(1);
     await waitFor(() => expect(screen.getByTestId('health-score').textContent).toBe('100%'));
@@ -497,9 +498,11 @@ describe('analysis dashboard', () => {
     seedWorkspace();
     let analyzeCalls = 0;
     let arbitrateCalls = 0;
+    let assistCalls = 0;
     vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
       const url = String(input);
       if (url.endsWith('/api/assist')) {
+        assistCalls += 1;
         return {
           ok: true,
           status: 200,
@@ -522,7 +525,8 @@ describe('analysis dashboard', () => {
 
     await waitFor(() => expect(screen.getByTestId('analysis-error').textContent)
       .toContain('Patch rejected by Constitutional Arbitration: Introduces critical security violation.'));
-    expect(arbitrateCalls).toBe(1);
+    await waitFor(() => expect(arbitrateCalls).toBe(3));
+    expect(assistCalls).toBe(3);
     expect(analyzeCalls).toBe(1);
 
     fireEvent.click(screen.getByTestId('dashboard-tab-canvas'));
@@ -562,6 +566,8 @@ describe('analysis dashboard', () => {
     await waitFor(() => expect(screen.getByTestId('fix-bottlenecks')).toBeEnabled());
     fireEvent.click(screen.getByTestId('fix-bottlenecks'));
 
+    await waitFor(() => expect(screen.getByText('Something went wrong.')).toBeTruthy());
+    fireEvent.click(screen.getByLabelText('Toggle error details'));
     await waitFor(() => expect(screen.getByText(/after 3 attempts/)).toBeTruthy());
     expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/assist'))).toHaveLength(3);
     expect(arbitrateCalls).toBe(3);

@@ -134,26 +134,6 @@ class ValidationSummary(BaseModel):
     checks: list[ValidationCheck]
 
 
-class NodeTimeSeries(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    component_id: str
-    name: str
-    load_rps: list[float]
-    latency_ms: list[float]
-    queue_depth: list[float]
-    utilization: list[float] = Field(default_factory=list)
-    failed: list[bool] = Field(default_factory=list)
-
-
-class SimulationTimeSeries(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    tick_seconds: float
-    ticks: int
-    nodes: list[NodeTimeSeries]
-
-
 class SimulationResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -175,9 +155,6 @@ class SimulationResult(BaseModel):
             warning_failed=0,
             checks=[],
         )
-    )
-    time_series: SimulationTimeSeries = Field(
-        default_factory=lambda: SimulationTimeSeries(tick_seconds=1, ticks=0, nodes=[])
     )
     chaos_killed_node_ids: list[str] = Field(default_factory=list)
 
@@ -256,6 +233,9 @@ class AssistantRequest(BaseModel):
     selected_id: str | None = Field(default=None, max_length=200)
     selected_kind: Literal["component", "connection", "group"] | None = None
     simulation: SimulationResult | None = None
+    security: SecurityResult | None = None
+    intent: Literal["refactor"] | None = None
+    violations: list[ConstitutionalViolation] = Field(default_factory=list)
 
 
 class PatchOperation(BaseModel):

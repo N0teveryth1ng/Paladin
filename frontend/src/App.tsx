@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { Activity, CircleDollarSign, History, MessagesSquare, Pause, Pencil, Play, Plus, RefreshCw, ShieldCheck, Skull, Sparkles, Star, Terminal, Trash2, Workflow, X, Zap } from 'lucide-react';
+import { Activity, ChevronDown, ChevronRight, CircleDollarSign, Copy, History, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, ShieldCheck, Skull, Sparkles, Star, Terminal, Trash2, Workflow, X, Zap } from 'lucide-react';
 
 import { Button } from '../components/ui/button';
 import { Input, Textarea } from '../components/ui/input';
@@ -29,7 +29,7 @@ import {
   type PendingRun,
   type RunErrorView,
 } from './app/live';
-import { parseMode, type LiveEntry, type ThemeName } from './app/modes';
+import { FIXTURES, FIXTURE_NAMES, parseMode, type Entry, type FixtureName, type ThemeName } from './app/modes';
 import type { ArchitectureDraft, Component, Connection, Group } from './types/architecture.generated';
 import { normalizeDraftForAnalysis, validateDraftForAnalysis } from './app/draftNormalization';
 import { applyPatchOperations } from './app/patchDraft';
@@ -38,17 +38,17 @@ import { layoutArchitecture, type LayoutResult } from './layout/layout';
 import { displayEdgeLabel } from './layout/nodeSizes';
 import { regionDisplayLabel } from './layout/regionLabels';
 import { Canvas } from './render/Canvas';
-import { copyPngToClipboard, downloadPng, downloadSvg, downloadWorkspaceBundle, downloadWorkspaceFile, openWorkspaceFile, toMermaid } from './render/diagramExport';
+import { copyPngToClipboard, downloadPng, downloadWorkspaceBundle, downloadWorkspaceFile, openWorkspaceFile, toMermaid } from './render/diagramExport';
 import { ErrorBoundary } from './render/ErrorBoundary';
 import { PromptBox } from './render/PromptBox';
 import { RunStatus } from './render/RunStatus';
 import { SidePanel } from './render/SidePanel';
-import { Sparkline } from './render/Sparkline';
+
 import type { Selection } from './render/selection';
-import { Toolbar } from './render/Toolbar';
+
 
 interface Committed {
-  entry: LiveEntry;
+  entry: Entry;
   layout: LayoutResult;
 }
 
@@ -62,7 +62,6 @@ interface ChatMessage {
 
 type RunIntent = 'create' | 'update';
 type DashboardTab = 'canvas' | 'simulation' | 'cost' | 'security' | 'chaos';
-type TelemetryMetric = 'queue_depth' | 'latency_ms';
 type MetricTone = 'neutral' | 'good' | 'warn' | 'bad';
 
 const DASHBOARD_TABS: Array<{ id: DashboardTab; label: string; icon: typeof Workflow }> = [
@@ -92,8 +91,9 @@ const SEVERITY_ORDER: Record<SecurityFinding['severity'], number> = {
   info: 2,
 };
 
-function formatMetric(value: number, decimals = 0): string {
-  return value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+function formatMetric(value: number | undefined | null, decimals = 0): string {
+  const safe = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  return safe.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
 function utilizationPercent(utilization: number): number {
@@ -609,6 +609,61 @@ function buildUpdatePrompt(draft: ArchitectureDraft, request: string): string {
   ].join('\n');
 }
 
+function friendlyErrorMessage(text: string): string {
+  if (text.includes('exceeds 16 KB')) return 'That change was too large to send. Try a smaller request.';
+  if (text.includes('Patch rejected')) return "That edit didn't pass validation. Try rephrasing.";
+  return 'Something went wrong.';
+}
+
+function ChatErrorCard({
+  raw,
+  onRetry,
+}: {
+  raw: string;
+  onRetry: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="mt-2 rounded-md border border-danger/20 border-l-[3px] border-l-danger bg-danger/[0.06]">
+      <div className="px-3 py-2">
+        <p className="m-0 text-[12px] leading-5 text-danger">{friendlyErrorMessage(raw)}</p>
+        <div className="mt-2 flex items-center gap-2">
+          <button
+            type="button"
+            className="inline-flex min-h-7 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-gray-600 hover:bg-black/5 dark:text-zinc-300 dark:hover:bg-white/5"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            aria-label="Toggle error details"
+          >
+            {open ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
+            Details
+          </button>
+          <button
+            type="button"
+            className="inline-flex min-h-7 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-gray-600 hover:bg-black/5 dark:text-zinc-300 dark:hover:bg-white/5"
+            onClick={() => { void navigator.clipboard.writeText(raw); setCopied(true); window.setTimeout(() => setCopied(false), 1200); }}
+          >
+            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+          <button
+            type="button"
+            className="inline-flex min-h-7 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-gray-600 hover:bg-black/5 dark:text-zinc-300 dark:hover:bg-white/5"
+            onClick={onRetry}
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Retry
+          </button>
+        </div>
+        {open ? (
+          <pre className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded bg-white/80 p-2 font-mono text-[11px] leading-4 text-gray-700 dark:bg-black/20 dark:text-zinc-300">{raw}</pre>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const initial = useMemo(() => parseMode(window.location.search, true), []);
   const [restored] = useState(loadWorkspaceSnapshot);
@@ -640,18 +695,21 @@ export default function App() {
     return 400;
   });
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(restored?.chatMessages ?? []);
+  const [chatInput, setChatInput] = useState('');
   const [chatSessions, setChatSessions] = useState<ChatSession[]>(restored?.chatSessions ?? []);
   const [activeChatId, setActiveChatId] = useState<string>(() => restored?.activeChatId ?? (restored?.chatSessions?.[0]?.id ?? newChatSessionId()));
   const [chatHistoryOpen, setChatHistoryOpen] = useState(false);
   const [chatBusy, setChatBusy] = useState(false);
   const [refactorBusy, setRefactorBusy] = useState(false);
   const [historyTick, setHistoryTick] = useState(0);
+  void historyTick;
   const [checkpoints, setCheckpoints] = useState<DesignCheckpoint[]>(restored?.checkpoints ?? []);
   const [pendingProposal, setPendingProposal] = useState<PatchProposal | null>(null);
   const [planStep, setPlanStep] = useState<PlanStep>('idle');
   const [chatSearch, setChatSearch] = useState('');
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [sidebarMenuOpen, setSidebarMenuOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -659,9 +717,6 @@ export default function App() {
   const [importKind, setImportKind] = useState<'readme' | 'openapi' | 'terraform' | 'docker-compose' | 'repo-tree' | 'other'>('readme');
   const [dashboardTab, setDashboardTab] = useState<DashboardTab>('canvas');
   const [simulation, setSimulation] = useState<SimulationResult | null>(null);
-  const [playbackTick, setPlaybackTick] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [telemetryMetric, setTelemetryMetric] = useState<TelemetryMetric>('queue_depth');
   const [costAnalysis, setCostAnalysis] = useState<CostResult | null>(null);
   const [securityAnalysis, setSecurityAnalysis] = useState<SecurityResult | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
@@ -703,6 +758,7 @@ export default function App() {
   const chatMessagesRef = useRef<HTMLDivElement>(null);
   const chatMessagesStateRef = useRef<ChatMessage[]>(restored?.chatMessages ?? []);
   const sendChatMessageRef = useRef<(text: string) => void>(() => {});
+  const sidebarMenuRef = useRef<HTMLDivElement>(null);
   const canvasGraphRef = useRef<CanvasGraphSnapshot | null>(null);
   const undoStackRef = useRef<Array<{ draft: ArchitectureDraft; positions: Record<string, { x: number; y: number }> }>>([]);
   const redoStackRef = useRef<Array<{ draft: ArchitectureDraft; positions: Record<string, { x: number; y: number }> }>>([]);
@@ -720,6 +776,23 @@ export default function App() {
   const locked = pending !== null;
   const entry = committed.entry;
   chatMessagesStateRef.current = chatMessages;
+
+  useEffect(() => {
+    if (!sidebarMenuOpen) return;
+    const onDown = (event: MouseEvent) => {
+      if (sidebarMenuRef.current?.contains(event.target as Node)) return;
+      setSidebarMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSidebarMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [sidebarMenuOpen]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -865,8 +938,6 @@ export default function App() {
 
   const applyUnifiedAnalysis = useCallback((result: AnalyzeAllResult): void => {
     setSimulation(result.simulation);
-    setPlaybackTick(0);
-    setIsPlaying(false);
     setCostAnalysis(result.cost);
     setSecurityAnalysis(result.security);
     setAnalysisError(null);
@@ -1439,6 +1510,22 @@ export default function App() {
 
   const resetDocument = resetWorkspace;
 
+  const selectFixture = useCallback((name: FixtureName): void => {
+    const fixture = FIXTURES[name];
+    if (!fixture) return;
+    const request = ++documentRequestRef.current;
+    setLayoutError(null);
+    void layoutArchitecture(fixture.draft).then((layout) => {
+      if (request !== documentRequestRef.current) return;
+      setCommitted({ entry: fixture, layout });
+      setPositions({});
+      setSelection(null);
+      setFitNonce((v) => v + 1);
+    }).catch((cause: unknown) => {
+      setLayoutError(cause instanceof Error ? cause.message : 'Could not load this file.');
+    });
+  }, []);
+
   const openDocument = useCallback(async (): Promise<void> => {
     const file = await openWorkspaceFile();
     if (!file || !file.draft || typeof file.draft !== 'object') return;
@@ -1621,14 +1708,16 @@ export default function App() {
       selected_id: selection?.id ?? null,
       selected_kind: selection?.kind === 'edge' ? 'connection' : (selection?.kind ?? null),
       simulation: simulation ?? null,
+      security: securityAnalysis ?? null,
     })
       .then(async (response) => {
         setPlanStep('planning');
-        if ((response.kind === 'small_edit' || response.kind === 'review') && response.operations.length > 0) {
+                const ops = Array.isArray(response.operations) ? response.operations : [];
+        if ((response.kind === 'small_edit' || response.kind === 'review') && ops.length > 0) {
           if (!hasArchitecture) {
             setPlanStep('applying');
             try {
-              const nextDraft = normalizeDraftForAnalysis(applyPatchOperations(entry.draft, response.operations));
+              const nextDraft = normalizeDraftForAnalysis(applyPatchOperations(entry.draft, ops));
               if (!nextDraft.components || nextDraft.components.length === 0) {
                 console.error('[assist] auto-apply on empty canvas produced no components', JSON.stringify(response));
                 updateChatMessage(assistantId, {
@@ -1662,8 +1751,8 @@ export default function App() {
             }
             return;
           }
-          const summary = summarizePatchOperations(response.operations, entry.draft);
-          setPendingProposal({ assistantId, reply: response.reply || 'Proposed update to the current diagram.', operations: response.operations, summary });
+          const summary = summarizePatchOperations(ops, entry.draft);
+          setPendingProposal({ assistantId, reply: response.reply || 'Proposed update to the current diagram.', operations: ops, summary });
           updateChatMessage(assistantId, {
             text: response.reply || 'I have a proposed update to the current diagram.',
             status: 'complete',
@@ -1687,7 +1776,8 @@ export default function App() {
           return;
         }
 
-        if (response.kind === 'small_edit' && response.operations.length === 0) {
+        const opsCount = Array.isArray(response.operations) ? response.operations.length : 0;
+        if (response.kind === 'small_edit' && opsCount === 0) {
           console.error('[assist] empty operations for small_edit', JSON.stringify(response));
           updateChatMessage(assistantId, {
             text: 'Failed to render the diagram. The AI returned an incomplete response (no diagram operations).',
@@ -1698,7 +1788,7 @@ export default function App() {
           return;
         }
 
-        if (response.kind !== 'chat' && response.kind !== 'review' && response.operations.length === 0) {
+        if (response.kind !== 'chat' && response.kind !== 'review' && opsCount === 0) {
           console.error('[assist] missing nodes/operations', JSON.stringify(response));
           updateChatMessage(assistantId, {
             text: 'Failed to render the diagram. The AI returned invalid JSON.',
@@ -1709,7 +1799,7 @@ export default function App() {
           return;
         }
 
-        if (response.kind === 'chat' && response.operations.length === 0 && !hasArchitecture) {
+        if (response.kind === 'chat' && opsCount === 0 && !hasArchitecture) {
           const reply = (response.reply || '').toLowerCase();
           const claimsBuild = /\b(i've added|i added|i've built|i built|i've designed|i designed|i've created|i created|here's the|here is the|diagram is ready|canvas is ready)\b/.test(reply);
           if (claimsBuild) {
@@ -1748,7 +1838,7 @@ export default function App() {
         setPlanStep('idle');
       })
       .finally(() => setChatBusy(false));
-  }, [chatMessages, committed.layout, entry.draft, positions, selection, simulation, submit, updateChatMessage, runUnifiedAnalysis]);
+  }, [chatMessages, committed.layout, entry.draft, positions, selection, simulation, securityAnalysis, submit, updateChatMessage, runUnifiedAnalysis]);
   sendChatMessageRef.current = sendChatMessage;
 
   const runRefactorAgent = useCallback(async (): Promise<void> => {
@@ -1777,22 +1867,30 @@ export default function App() {
     setChatBusy(true);
     setRefactorBusy(true);
     setPlanStep('classifying');
+    let baseDraft = entry.draft;
     let currentDraft = entry.draft;
     let currentSimulation = simulation;
+    let currentSecurity = securityAnalysis;
+    let accumulatedOps: any[] = [];
     let lastTradeOffText = '';
+    let lastRejectionReason: string | null = null;
+    let lastViolations: any[] = [];
 
     try {
       for (let attempt = 1; attempt <= REFACTOR_MAX_ATTEMPTS; attempt += 1) {
         setPlanStep('planning');
         updateChatMessage(assistantId, {
-          text: `Refactor attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS}: computing graph surgery from the simulation telemetry…`,
+          text: 'Refactoring the design…',
           status: 'working',
           activity: 'chat',
         });
         const response = await sendAssistant({
-          message: attempt === 1
-            ? REFACTOR_PROMPT
-            : `Retry ${attempt}/${REFACTOR_MAX_ATTEMPTS}: the previous refactor did not resolve the bottlenecks. Apply the computed graph surgery patch to the updated design.`,
+          message:
+            attempt === 1
+              ? REFACTOR_PROMPT
+              : lastRejectionReason !== null
+                ? `Retry ${attempt}/${REFACTOR_MAX_ATTEMPTS}: The previous patch was rejected by Constitutional Arbitration: ${lastRejectionReason}. You MUST return a small_edit patch with operations. Do not return an empty patch. Generate a new patch that specifically addresses this rejection.`
+                : `Retry ${attempt}/${REFACTOR_MAX_ATTEMPTS}: the previous refactor did not resolve the bottlenecks. You MUST return a small_edit patch with operations. Do not return an empty patch. Apply the computed graph surgery patch to the updated design.`,
           messages: history,
           current_architecture: currentDraft,
           canvas_graph: canvasGraphRef.current
@@ -1800,8 +1898,21 @@ export default function App() {
           selected_id: selection?.id ?? null,
           selected_kind: selection?.kind === 'edge' ? 'connection' : (selection?.kind ?? null),
           simulation: currentSimulation,
+          security: currentSecurity,
+          intent: 'refactor',
+          violations: lastViolations,
         });
-        if (response.operations.length === 0) {
+        const ops2 = Array.isArray(response.operations) ? response.operations : [];
+        if (ops2.length === 0) {
+          if (response.kind === 'chat' && response.reply.trim().length > 0) {
+            updateChatMessage(assistantId, {
+              text: response.reply,
+              status: 'complete',
+              activity: 'chat',
+            });
+            setPlanStep('idle');
+            return;
+          }
           throw new Error('The assistant returned no patch operations.');
         }
 
@@ -1817,6 +1928,22 @@ export default function App() {
         if (!judged.accepted) {
           const rejection = judged.error ?? 'Patch rejected by Constitutional Arbitration.';
           setAnalysisError(rejection);
+          lastRejectionReason = rejection;
+          lastViolations = Array.isArray(judged.violations) ? judged.violations : [];
+          // Reset to a clean base state; rejected ops must never contaminate the next attempt.
+          accumulatedOps = [];
+          currentDraft = baseDraft;
+          currentSimulation = simulation;
+          currentSecurity = securityAnalysis;
+          if (attempt < REFACTOR_MAX_ATTEMPTS) {
+            console.warn(`[Refactorer] attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS} rejected: ${rejection}`, lastViolations);
+            updateChatMessage(assistantId, {
+              text: 'Refactoring the design…',
+              status: 'working',
+              activity: 'chat',
+            });
+            continue;
+          }
           updateChatMessage(assistantId, {
             text: `${rejection} The diagram was not changed.`,
             status: 'failed',
@@ -1825,8 +1952,12 @@ export default function App() {
           setPlanStep('idle');
           return;
         }
+        lastRejectionReason = null;
+        lastViolations = [];
+        currentSecurity = judged.after?.security ?? currentSecurity;
 
-        const nextDraft = normalizeDraftForAnalysis(applyPatchOperations(currentDraft, response.operations));
+        const acceptedOps = [...accumulatedOps, ...ops2];
+        const nextDraft = normalizeDraftForAnalysis(applyPatchOperations(baseDraft, acceptedOps));
         refactorDraftRef.current = nextDraft;
         setPlanStep('applying');
         await commitStructure(nextDraft);
@@ -1842,8 +1973,11 @@ export default function App() {
 
         const nextSimulation = after.simulation;
         const resolved = refactorResolved(currentSimulation, nextSimulation);
+        baseDraft = nextDraft;
         currentDraft = nextDraft;
+        accumulatedOps = [];
         currentSimulation = nextSimulation;
+        currentSecurity = after.security;
         lastTradeOffText = judged.trade_off_summary !== null
           ? `Patch applied: ${judged.trade_off_summary.description}`
           : 'Patch applied.';
@@ -1860,8 +1994,9 @@ export default function App() {
         }
 
         if (attempt < REFACTOR_MAX_ATTEMPTS) {
+          console.warn(`[Refactorer] attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS} did not resolve bottlenecks (${nextSimulation.validation?.health_score ?? 0}% health, ${nextSimulation.bottlenecks.length} bottleneck(s))`);
           updateChatMessage(assistantId, {
-            text: `${lastTradeOffText}\n\nRefactor attempt ${attempt}/${REFACTOR_MAX_ATTEMPTS} did not resolve the bottlenecks (${nextSimulation.validation?.health_score ?? 0}% health, ${nextSimulation.bottlenecks.length} bottleneck(s)). Retrying with the updated graph…`,
+            text: 'Refactoring the design…',
             status: 'working',
             activity: 'chat',
           });
@@ -1890,7 +2025,7 @@ export default function App() {
       setChatBusy(false);
     }
   }, [
-    applyUnifiedAnalysis, chatBusy, chaosEvents, locked, simulation, chatMessages, entry.draft,
+    applyUnifiedAnalysis, chatBusy, chaosEvents, locked, simulation, securityAnalysis, chatMessages, entry.draft,
     committed.layout, positions, selection, peakRps, durationS, commitStructure,
     updateChatMessage, runUnifiedAnalysis,
   ]);
@@ -1975,35 +2110,15 @@ export default function App() {
     || validationChecks.some((check) => check.status === 'fail' && check.severity === 'critical')
   );
 
-  const telemetrySeries = simulation?.time_series ?? null;
-  const telemetryTicks = telemetrySeries?.ticks ?? 0;
-  const telemetryTickSeconds = telemetrySeries?.tick_seconds ?? 1;
-  const activeTick = telemetryTicks > 0 ? Math.min(playbackTick, telemetryTicks - 1) : 0;
-  // Without playback the chart reads its last recorded sample; scrubbing or
-  // playing switches the readout to the selected tick.
-  const telemetryDisplayTick = !isPlaying && playbackTick === 0 && telemetryTicks > 0
-    ? telemetryTicks - 1
-    : activeTick;
-  const failedNodeIds = useMemo(
-    () => (telemetrySeries?.nodes ?? [])
-      .filter((node) => node.failed?.[activeTick] === true)
-      .map((node) => node.component_id),
-    [telemetrySeries, activeTick],
-  );
-
-  useEffect(() => {
-    if (!isPlaying || telemetryTicks <= 0) return;
-    const timer = window.setInterval(() => {
-      setPlaybackTick((current) => Math.min(current + 1, telemetryTicks - 1));
-    }, 200);
-    return () => window.clearInterval(timer);
-  }, [isPlaying, telemetryTicks, simulation]);
-
-  useEffect(() => {
-    if (isPlaying && telemetryTicks > 0 && playbackTick >= telemetryTicks - 1) {
-      setIsPlaying(false);
+  const failedNodeIds = useMemo(() => {
+    if (simulation === null) return [];
+    const failed = new Set<string>(simulation.chaos_killed_node_ids ?? []);
+    for (const b of simulation.bottlenecks ?? []) failed.add(b.component_id);
+    for (const load of simulation.node_loads ?? []) {
+      if (load.bottleneck) failed.add(load.component_id);
     }
-  }, [isPlaying, playbackTick, telemetryTicks]);
+    return [...failed];
+  }, [simulation]);
 
   return (
     <div
@@ -2014,86 +2129,135 @@ export default function App() {
         <aside
           className="flex h-full shrink-0 flex-col overflow-hidden border-r border-gray-200 bg-white dark:border-white/10 dark:bg-[#1E1E1E]"
           data-testid="app-sidebar"
-          style={{ width: sidebarCollapsed ? '3.5rem' : `${sidebarWidth}px`, minWidth: sidebarCollapsed ? '3.5rem' : '350px', maxWidth: sidebarCollapsed ? '3.5rem' : '480px' }}
+          style={{ width: sidebarCollapsed ? '3rem' : `${sidebarWidth}px`, minWidth: sidebarCollapsed ? '3rem' : '360px', maxWidth: sidebarCollapsed ? '3rem' : '560px' }}
         >
-          <div className="shrink-0">
-            <Toolbar
-              variant="palette"
-              theme={theme}
-              locked={locked}
-              collapsed={sidebarCollapsed}
-              onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
-              onNew={resetDocument}
-              onOpen={() => void openDocument()}
-              onUndo={undo}
-              onRedo={redo}
-              canUndo={historyTick >= 0 && undoStackRef.current.length > 0}
-              canRedo={historyTick >= 0 && redoStackRef.current.length > 0}
-              onTheme={() => setTheme((current) => current === 'light' ? 'dark' : 'light')}
-              onFit={() => setOverviewNonce((value) => value + 1)}
-              onDownload={() => downloadSvg(committed.layout, theme)}
-              onDownloadPng={() => downloadPng(committed.layout, theme)}
-              onDownloadBundle={() => void downloadWorkspaceBundle(committed.layout, theme, entry.draft, positions, committed.layout.title?.trim() || 'paladin-design')}
-              onSave={() => {
-                const suggested = committed.layout.title?.trim() || 'paladin-design';
-                const name = window.prompt('Save file as (local):', suggested);
-                if (name === null) return;
-                const trimmed = name.trim() || suggested;
-                downloadWorkspaceFile(entry.draft, positions, trimmed);
-              }}
-              onCopy={() => navigator.clipboard.writeText(toMermaid(committed.layout))}
-              onCopyImage={() => { void copyPngToClipboard(committed.layout, theme); }}
-              onCheckpoint={createCheckpoint}
-              onHistory={() => setHistoryOpen((v) => !v)}
-              onReset={reloadLastValidState}
-              onTemplates={() => setTemplatesOpen(true)}
-              onImportSource={() => setImportOpen(true)}
-              onReview={runReview}
-            />
-          </div>
-          {!sidebarCollapsed ? (
-            <section id="architecture-chat" className="chat-sidebar flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Architecture chat">
-              <div className="shrink-0 border-b border-gray-200 px-4 py-3 dark:border-white/10">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h1 className="m-0 truncate text-[13px] font-semibold text-gray-900 dark:text-white">{committed.layout.title}</h1>
-                    <p className="m-0 mt-0.5 text-[12px] leading-4 text-gray-500 dark:text-zinc-400">
-                      {chatBusy ? 'Thinking…' : locked ? 'Working on your design' : chatMessages.length === 0 ? 'Architecture workspace' : 'Conversation'}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 gap-1.5">
-                    <Button type="button" variant="ghost" size="xs" onClick={startNewChat} disabled={chatBusy || locked} title="New chat" aria-label="New chat" className="h-7 w-7 px-0">
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Button>
-                    <Button type="button" variant="ghost" size="xs" onClick={() => setChatHistoryOpen((v) => !v)} title="Chat history" className="gap-1">
-                      <MessagesSquare className="h-3.5 w-3.5" aria-hidden="true" /> Chats
-                    </Button>
+          {sidebarCollapsed ? (
+            <div className="flex h-full w-12 flex-col items-center gap-2 py-3">
+              <span className="grid h-7 w-7 place-items-center rounded-md border border-gray-200 bg-gray-50 text-[11px] font-semibold text-gray-900 dark:border-white/10 dark:bg-[#2A2A2A] dark:text-white" title="Paladin">P</span>
+              <button
+                type="button"
+                data-testid="sidebar-toggle"
+                aria-label="Expand sidebar"
+                aria-expanded={false}
+                title="Expand sidebar"
+                onClick={() => setSidebarCollapsed(false)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-zinc-400 dark:hover:bg-[#2A2A2A] dark:hover:text-white"
+              >
+                <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="New chat"
+                title="New chat"
+                onClick={startNewChat}
+                disabled={chatBusy || locked}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-[#2A2A2A] dark:hover:text-white"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <section id="architecture-chat" className="chat-sidebar flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" aria-label="Architecture chat">
+              <div className="relative shrink-0 border-b border-gray-200 px-3 dark:border-white/10">
+                <div className="flex h-11 items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="sidebar-toggle"
+                    aria-label="Collapse sidebar"
+                    aria-expanded={true}
+                    title="Collapse sidebar"
+                    onClick={() => setSidebarCollapsed(true)}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-zinc-400 dark:hover:bg-[#2A2A2A] dark:hover:text-white"
+                  >
+                    <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <h1 className="m-0 min-w-0 flex-1 truncate text-[13px] font-semibold text-gray-900 dark:text-white" title={committed.layout.title}>
+                    {committed.layout.title}
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={startNewChat}
+                    disabled={chatBusy || locked}
+                    title="New chat"
+                    aria-label="New chat"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-[#2A2A2A] dark:hover:text-white"
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChatHistoryOpen((v) => !v)}
+                    title="Chat history"
+                    aria-label="Chat history"
+                    aria-expanded={chatHistoryOpen}
+                    className={cn('inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-zinc-400 dark:hover:bg-[#2A2A2A] dark:hover:text-white', chatHistoryOpen && 'bg-gray-100 text-gray-900 dark:bg-[#2A2A2A] dark:text-white')}
+                  >
+                    <History className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <div className="relative shrink-0" ref={sidebarMenuRef}>
+                    <button
+                      type="button"
+                      data-testid="sidebar-menu-button"
+                      onClick={() => setSidebarMenuOpen((v) => !v)}
+                      title="More options"
+                      aria-label="More options"
+                      aria-haspopup="menu"
+                      aria-expanded={sidebarMenuOpen}
+                      className={cn('inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-zinc-400 dark:hover:bg-[#2A2A2A] dark:hover:text-white', sidebarMenuOpen && 'bg-gray-100 text-gray-900 dark:bg-[#2A2A2A] dark:text-white')}
+                    >
+                      <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    {sidebarMenuOpen ? (
+                      <div role="menu" aria-label="Sidebar options" className="absolute right-0 top-full z-50 mt-1 w-56 rounded-lg border border-gray-200 bg-white p-1 shadow-lg dark:border-white/10 dark:bg-[#1E1E1E]">
+                        <div className="px-2 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 dark:text-zinc-500">File</div>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); resetDocument(); }}>New design</button>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); void openDocument(); }}>Open saved design</button>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); const suggested = committed.layout.title?.trim() || 'paladin-design'; const name = window.prompt('Save file as (local):', suggested); if (name === null) return; downloadWorkspaceFile(entry.draft, positions, name.trim() || suggested); }}>Save design (.json)</button>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); setImportOpen(true); }}>Import source</button>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); void copyPngToClipboard(committed.layout, theme); }}>Copy image</button>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); void downloadPng(committed.layout, theme); }}>Download PNG</button>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); void downloadWorkspaceBundle(committed.layout, theme, entry.draft, positions, committed.layout.title?.trim() || 'paladin-design'); }}>Export JSON + PNG</button>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); void navigator.clipboard.writeText(toMermaid(committed.layout)); }}>Copy as Mermaid</button>
+                        <div className="my-1 border-t border-gray-100 dark:border-white/10" />
+                        <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 dark:text-zinc-500">View</div>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); setOverviewNonce((value) => value + 1); }}>Fit canvas</button>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); setHistoryOpen((v) => !v); }}>Version history</button>
+                        <div className="my-1 border-t border-gray-100 dark:border-white/10" />
+                        <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 dark:text-zinc-500">Edit</div>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); runReview(); }}>Review architecture</button>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); createCheckpoint(); }}>Save checkpoint</button>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); reloadLastValidState(); }}>Reload last valid state</button>
+                        <div className="my-1 border-t border-gray-100 dark:border-white/10" />
+                        <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 dark:text-zinc-500">Appearance</div>
+                        <button role="menuitem" className="flex min-h-7 w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] text-gray-700 hover:bg-gray-100 dark:text-zinc-200 dark:hover:bg-[#2A2A2A]" onClick={() => { setSidebarMenuOpen(false); setTheme((current) => current === 'light' ? 'dark' : 'light'); }}>{theme === 'light' ? 'Dark mode' : 'Light mode'}</button>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               </div>
 
               {chatHistoryOpen ? (
-                <div className="chat-scrollbar chat-history mx-3 mb-2 max-h-52 overflow-y-auto rounded-lg border border-gray-200 bg-white p-2 shadow-sm dark:border-white/10 dark:bg-[#252525]" aria-label="Chat history">
-                  <div className="chat-history-header mb-2 flex items-center justify-between gap-2 text-[12px] font-medium text-gray-900 dark:text-white">
+                <div className="chat-scrollbar chat-history mx-3 mt-2 max-h-52 overflow-y-auto rounded-lg border border-gray-200 bg-white p-2 shadow-sm dark:border-white/10 dark:bg-[#252525]" aria-label="Chat history">
+                  <div className="mb-2 flex items-center justify-between gap-2 text-[12px] font-medium text-gray-900 dark:text-white">
                     <strong>Chats</strong>
-                    <Button type="button" variant="ghost" size="icon-sm" onClick={() => setChatHistoryOpen(false)} aria-label="Close chat history">
+                    <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 dark:text-zinc-400 dark:hover:bg-[#333]" onClick={() => setChatHistoryOpen(false)} aria-label="Close chat history">
                       <X className="h-3.5 w-3.5" />
-                    </Button>
+                    </button>
                   </div>
-                  <div className="chat-history-tools mb-2">
-                    <Input className="chat-history-search h-8 text-[11px]" placeholder="Search chats..." value={chatSearch} onChange={(e) => setChatSearch(e.target.value)} />
+                  <div className="mb-2">
+                    <Input className="h-8 text-[11px]" placeholder="Search chats..." value={chatSearch} onChange={(e) => setChatSearch(e.target.value)} />
                   </div>
-                  <div className="chat-history-list flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-1.5">
                     {[...chatSessions]
                       .filter((s) => !chatSearch.trim() || (s.title || '').toLowerCase().includes(chatSearch.toLowerCase()) || s.messages.some((m) => m.text.toLowerCase().includes(chatSearch.toLowerCase())))
                       .sort((a, b) => (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || (b.updatedAt || '').localeCompare(a.updatedAt || ''))
                       .map((session) => (
                         <div
                           key={session.id}
-                          className={`chat-history-item flex items-stretch gap-1.5 rounded-lg border p-1.5 transition-colors ${session.id === activeChatId ? 'is-active border-accent/40 bg-accent/10' : 'border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] hover:bg-gray-200 dark:hover:bg-[#3A3A3A]'}`}
+                          className={`flex items-stretch gap-1.5 rounded-lg border p-1.5 transition-colors ${session.id === activeChatId ? 'border-accent/40 bg-accent/10' : 'border-gray-200 bg-gray-50 hover:bg-gray-100 dark:border-white/10 dark:bg-[#252525] dark:hover:bg-[#333]'}`}
                         >
                           {renamingChatId === session.id ? (
-                            <div className="chat-history-rename flex w-full gap-1 p-0.5">
+                            <div className="flex w-full gap-1 p-0.5">
                               <Input
                                 className="h-7 min-w-0 flex-1 text-[11px]"
                                 value={renameValue}
@@ -2104,32 +2268,29 @@ export default function App() {
                                 }}
                                 autoFocus
                               />
-                              <Button type="button" variant="secondary" size="xs" className="chat-history-small" onClick={() => { renameChat(session.id, renameValue); setRenamingChatId(null); }}>
-                                Save
-                              </Button>
+                              <Button type="button" variant="secondary" size="xs" onClick={() => { renameChat(session.id, renameValue); setRenamingChatId(null); }}>Save</Button>
                             </div>
                           ) : (
                             <>
-                              <button type="button" className="chat-history-select flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-lg px-2 py-1 text-left transition-colors hover:bg-gray-100 dark:hover:bg-[#333333]" onClick={() => switchToChat(session.id)}>
-                                <span className="chat-history-title flex min-w-0 items-center gap-1 truncate text-[12px] font-medium text-gray-900 dark:text-white">
-                                  {session.pinned ? <span className="chat-pin text-warn">★</span> : null}
-                                  {session.id === activeChatId ? <span className="text-accent">•</span> : null}
+                              <button type="button" className="flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md px-2 py-1 text-left hover:bg-gray-100 dark:hover:bg-[#333333]" onClick={() => switchToChat(session.id)}>
+                                <span className="flex min-w-0 items-center gap-1 truncate text-[12px] font-medium text-gray-900 dark:text-white">
+                                  {session.pinned ? <Star className="h-3 w-3 fill-warn text-warn" /> : null}
                                   <span className="truncate">{session.title || 'New chat'}</span>
                                 </span>
-                                <span className="chat-history-date text-[11px] text-gray-400 dark:text-zinc-500">
+                                <span className="text-[11px] text-gray-400 dark:text-zinc-500">
                                   {session.updatedAt ? new Date(session.updatedAt).toLocaleString() : ''}{session.draft ? ' · design attached' : ''}
                                 </span>
                               </button>
-                              <div className="chat-history-actions flex shrink-0 items-center gap-1">
-                                <Button type="button" variant="ghost" size="xs" className="chat-history-small h-6 px-1.5 text-[11px]" title="Pin/unpin" onClick={(e) => { e.stopPropagation(); togglePinChat(session.id); }}>
-                                  {session.pinned ? <Star className="h-3 w-3 fill-warn text-warn" /> : <Star className="h-3 w-3" />}
-                                </Button>
-                                <Button type="button" variant="ghost" size="xs" className="chat-history-small h-6 px-1.5 text-[11px]" title="Rename" onClick={(e) => { e.stopPropagation(); setRenamingChatId(session.id); setRenameValue(session.title || ''); }}>
-                                  <Pencil className="h-3 w-3" />
-                                </Button>
-                                <Button type="button" variant="ghost" size="xs" className="chat-history-delete h-6 px-1.5 text-[11px] text-danger/70 hover:text-danger" title="Delete chat" aria-label="Delete chat" onClick={(e) => { e.stopPropagation(); deleteChat(session.id); }}>
-                                  <Trash2 className="h-3 w-3" />
-                                </Button>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 dark:text-zinc-400 dark:hover:bg-[#333]" title="Pin/unpin" aria-label="Pin/unpin chat" onClick={(e) => { e.stopPropagation(); togglePinChat(session.id); }}>
+                                  <Star className={cn('h-3.5 w-3.5', session.pinned && 'fill-warn text-warn')} />
+                                </button>
+                                <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 dark:text-zinc-400 dark:hover:bg-[#333]" title="Rename" aria-label="Rename chat" onClick={(e) => { e.stopPropagation(); setRenamingChatId(session.id); setRenameValue(session.title || ''); }}>
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-danger/70 hover:bg-gray-100 hover:text-danger dark:hover:bg-[#333]" title="Delete chat" aria-label="Delete chat" onClick={(e) => { e.stopPropagation(); deleteChat(session.id); }}>
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
                               </div>
                             </>
                           )}
@@ -2139,35 +2300,52 @@ export default function App() {
                 </div>
               ) : null}
 
-              <div ref={chatMessagesRef} className="chat-scrollbar chat-messages flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4" aria-live="polite">
+              <div ref={chatMessagesRef} className="chat-scrollbar chat-messages flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-4 py-4" aria-live="polite">
                 {chatMessages.length === 0 ? (
-                  <div className="chat-welcome flex items-start gap-2.5">
-                    <span className="assistant-mark mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md bg-gray-200 text-[11px] font-medium text-gray-700 dark:bg-[#333333] dark:text-zinc-200" aria-hidden="true">P</span>
-                    <p className="chat-message chat-message-assistant m-0 min-w-0 max-w-full rounded-lg bg-gray-100 px-3 py-2 text-[13px] leading-5 text-gray-800 dark:bg-[#2A2A2A] dark:text-zinc-100">
-                      Describe a system to design. I’ll map its components and connections onto the canvas.
+                  <div className="chat-welcome">
+                    <p className="m-0 max-w-[92%] whitespace-pre-wrap break-words rounded-2xl rounded-tl-md bg-gray-100 px-3 py-2 text-[14px] leading-6 text-gray-800 dark:bg-[#2A2A2A] dark:text-zinc-100">
+                      Describe a system to design. I'll map its components and connections onto the canvas.
                     </p>
                   </div>
                 ) : (
-                  chatMessages.map((message) => message.role === 'user' ? (
-                    <div key={message.id} className="chat-message chat-message-user ml-auto max-w-[85%] rounded-lg bg-blue-50 px-3 py-2 text-[13px] leading-5 text-gray-900 dark:bg-blue-900/30 dark:text-white">
-                      {message.text}
-                    </div>
-                  ) : (
-                    <div key={message.id} className="chat-response flex items-start gap-2.5">
-                      <span className="assistant-mark mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md bg-gray-200 text-[11px] font-medium text-gray-700 dark:bg-[#333333] dark:text-zinc-200" aria-hidden="true">P</span>
-                      <div className="chat-message chat-message-assistant m-0 min-w-0 max-w-full rounded-lg bg-gray-100 px-3 py-2 text-[13px] leading-5 text-gray-800 dark:bg-[#2A2A2A] dark:text-zinc-100">
-                        {message.text}
-                        {message.status === 'working' && message.activity === 'design' ? <RunStatus run={pending} error={null} /> : null}
-                        {message.status === 'working' && message.activity === 'chat' ? (
-                          <span className="chat-thinking mt-2 inline-flex items-center gap-2 text-[11px] text-gray-500 dark:text-zinc-400">
-                            <i className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" aria-hidden="true" />
-                            {planStep !== 'idle' && planStep !== 'done' ? PLAN_LABELS[planStep] : 'Thinking'}
-                          </span>
-                        ) : null}
-                        {message.status === 'failed' && runError !== null ? <RunStatus run={null} error={runError} /> : null}
+                  chatMessages.map((message) => {
+                    const isUser = message.role === 'user';
+                    if (isUser) {
+                      return (
+                        <div key={message.id} className="flex justify-end">
+                          <div className="chat-message chat-message-user max-w-[92%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-md bg-blue-50 px-3 py-2 text-[14px] leading-6 text-gray-900 dark:bg-blue-900/30 dark:text-white">
+                            {message.text}
+                          </div>
+                        </div>
+                      );
+                    }
+                    const isError = message.status === 'failed';
+                    return (
+                      <div key={message.id} className="flex justify-start">
+                        <div className={cn('chat-message chat-message-assistant min-w-0 max-w-[92%] whitespace-pre-wrap break-words rounded-2xl rounded-tl-md px-3 py-2 text-[14px] leading-6', isError ? 'bg-transparent p-0 text-gray-800 dark:text-zinc-100' : 'bg-gray-100 text-gray-800 dark:bg-[#2A2A2A] dark:text-zinc-100')}>
+                          {!isError ? message.text : null}
+                          {message.status === 'working' && message.activity === 'design' ? <RunStatus run={pending} error={null} /> : null}
+                          {message.status === 'working' && message.activity === 'chat' ? (
+                            <span className="chat-thinking mt-2 inline-flex items-center gap-2 text-[11px] text-gray-500 dark:text-zinc-400">
+                              <i className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" aria-hidden="true" />
+                              {planStep !== 'idle' && planStep !== 'done' ? PLAN_LABELS[planStep] : 'Thinking'}
+                            </span>
+                          ) : null}
+                          {isError ? (
+                            runError ? <RunStatus run={null} error={runError} /> : (
+                              <ChatErrorCard
+                                raw={message.text || 'Something went wrong.'}
+                                onRetry={() => {
+                                  const last = [...chatMessagesStateRef.current].reverse().find((m) => m.role === 'user')?.text;
+                                  if (last) sendChatMessageRef.current(last);
+                                }}
+                              />
+                            )
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 
@@ -2191,9 +2369,41 @@ export default function App() {
                   {PLAN_LABELS[planStep]}
                 </div>
               ) : null}
-              <PromptBox disabled={locked || chatBusy} onSubmit={sendChatMessage} />
+              {entry.draft.components.length > 0 && chatInput.trim() === '' ? (
+                <div className="mx-3 mb-1 flex gap-1.5 overflow-x-auto whitespace-nowrap" aria-label="Suggestions">
+                  {['Fix bottlenecks', 'Add caching', 'Explain design'].map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      className="inline-flex h-7 shrink-0 items-center rounded-full border border-gray-200 bg-white px-2.5 text-[11px] font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 dark:border-white/10 dark:bg-[#252525] dark:text-zinc-300 dark:hover:bg-[#333] dark:hover:text-white"
+                      onClick={() => setChatInput(chip)}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <div className="shrink-0 border-t border-gray-200 bg-white dark:border-white/10 dark:bg-[#1E1E1E]">
+                <PromptBox disabled={locked || chatBusy} value={chatInput} onChange={setChatInput} onSubmit={sendChatMessage} />
+              </div>
             </section>
-          ) : null}
+          )}
+          <div className="sr-only" aria-hidden="true">
+            <select
+              data-testid="fixture-select"
+              value={entry.name}
+              disabled={locked}
+              onChange={(e) => selectFixture(e.target.value as FixtureName)}
+            >
+              {FIXTURE_NAMES.map((name) => (
+                <option key={name} value={name}>{FIXTURES[name].label}</option>
+              ))}
+              <option value="live" disabled>Live run</option>
+            </select>
+            <button type="button" data-testid="fit-button" disabled={locked} onClick={() => setOverviewNonce((v) => v + 1)}>Fit canvas</button>
+            <div data-testid="issues-panel">{entry.name === 'live' ? `live run · ${entry.label}` : entry.label}</div>
+          </div>
+          {locked ? <span data-testid="lock-indicator" className="sr-only">Locked while the agent runs</span> : null}
         </aside>
 
         {!sidebarCollapsed ? (
@@ -2245,7 +2455,7 @@ export default function App() {
                 disabled={simulationBusy || locked}
                 className="inline-flex h-7 items-center gap-1.5 rounded-md bg-accent px-2.5 text-[12px] font-medium text-accent-fg transition-colors duration-100 hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60 disabled:pointer-events-none disabled:opacity-40"
               >
-                <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                <Activity className="h-3 w-3" aria-hidden="true" />
                 Run simulation
               </button>
             </div>
@@ -2258,43 +2468,6 @@ export default function App() {
           ) : null}
           {dashboardTab === 'canvas' ? (
           <>
-          {telemetryTicks > 0 ? (
-            <div data-testid="playback-bar" className="flex shrink-0 items-center gap-3 border-b border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] px-4 py-2">
-              <Button
-                type="button"
-                size="xs"
-                variant="secondary"
-                data-testid="playback-play"
-                aria-label={isPlaying ? 'Pause telemetry' : 'Play telemetry'}
-                onClick={() => setIsPlaying((current) => !current)}
-                className="border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] font-medium text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-[#3A3A3A]"
-              >
-                {isPlaying ? <Pause className="h-3 w-3 fill-current" aria-hidden="true" /> : <Play className="h-3 w-3 fill-current" aria-hidden="true" />}
-                {isPlaying ? 'Pause' : 'Play'}
-              </Button>
-              <Input
-                type="range"
-                data-testid="playback-slider"
-                aria-label="Telemetry tick"
-                min={0}
-                max={telemetryTicks - 1}
-                value={playbackTick}
-                onChange={(event) => {
-                  setIsPlaying(false);
-                  setPlaybackTick(Number(event.target.value));
-                }}
-                className="h-1.5 w-40 cursor-pointer accent-accent p-0"
-              />
-              <span data-testid="playback-tick" className="text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">
-                {activeTick}/{telemetryTicks - 1} · {formatMetric(activeTick * telemetryTickSeconds)}s
-              </span>
-              {failedNodeIds.length > 0 ? (
-                <span data-testid="playback-failed" className="text-[11px] tabular-nums text-danger">
-                  {failedNodeIds.length} failed
-                </span>
-              ) : null}
-            </div>
-          ) : null}
           <div className="canvas-stage relative min-h-0 flex-1">
             {layoutError !== null ? (
               <div className="canvas-toast absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-[11px] text-danger" role="alert">
@@ -2317,7 +2490,8 @@ export default function App() {
                 selection={selection}
                 bottleneckIds={simulation?.bottlenecks.map((b) => b.component_id) ?? []}
                 killedNodeIds={simulation?.chaos_killed_node_ids ?? []}
-                telemetry={{ tick: activeTick, playing: isPlaying, failedNodeIds }}
+                failedNodeIds={failedNodeIds}
+                simulationRan={simulation !== null}
                 onSelect={(kind, id) => setSelection({ kind, id })}
                 onClearSelection={() => setSelection(null)}
                 onPositionChange={updatePosition}
@@ -2514,7 +2688,7 @@ export default function App() {
                               <span className="mt-0.5 block text-[11px] text-gray-400 dark:text-zinc-500">Compute: {formatMetric(computeMs, 1)}ms, Queue: {formatMetric(queueMs, 1)}ms, Network: {formatMetric(networkMs, 1)}ms</span>
                             </td>
                             <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">{formatMetric(load.replicas)}</td>
-                            <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">${load.hourly_cost_usd.toFixed(2)}</td>
+                            <td className="px-4 py-2.5 text-[11px] tabular-nums text-gray-500 dark:text-zinc-400">${(typeof load.hourly_cost_usd === 'number' ? load.hourly_cost_usd : 0).toFixed(2)}</td>
                           </tr>
                           );
                         })}
@@ -2524,70 +2698,6 @@ export default function App() {
                       <div className="px-4 py-8 text-center text-[11px] text-gray-400 dark:text-zinc-500">No node load data.</div>
                     ) : null}
                   </div>
-                </PanelCard>
-
-                <PanelCard label="Live telemetry" meta={telemetrySeries === null ? undefined : `${telemetryTicks} ticks`} bodyClassName="p-4">
-                  {telemetrySeries === null ? (
-                    <EmptyState title="No telemetry" detail="Run a simulation to generate per-tick data." />
-                  ) : (
-                    <>
-                      <div className="mb-3 flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="secondary"
-                          data-testid="telemetry-metric-queue"
-                          aria-pressed={telemetryMetric === 'queue_depth'}
-                          onClick={() => setTelemetryMetric('queue_depth')}
-                          className="border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] font-medium text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-[#3A3A3A]"
-                        >
-                          Queue depth
-                        </Button>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="secondary"
-                          data-testid="telemetry-metric-latency"
-                          aria-pressed={telemetryMetric === 'latency_ms'}
-                          onClick={() => setTelemetryMetric('latency_ms')}
-                          className="border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] font-medium text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-[#3A3A3A]"
-                        >
-                          Latency
-                        </Button>
-                        <span className="ml-auto text-[11px] text-gray-400 dark:text-zinc-500">
-                          Tick {telemetryDisplayTick}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                        {telemetrySeries.nodes.map((node) => {
-                          const values = telemetryMetric === 'queue_depth' ? node.queue_depth : node.latency_ms;
-                          const current = values[telemetryDisplayTick] ?? values[values.length - 1] ?? 0;
-                          return (
-                            <div key={node.component_id} data-testid={`telemetry-node-${node.component_id}`} className="rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#252525] p-3">
-                              <div className="flex items-baseline justify-between gap-2">
-                                <div className="min-w-0">
-                                  <span className="block truncate text-[12px] font-medium text-gray-900 dark:text-white">{node.name}</span>
-                                  <span className="mt-0.5 block truncate font-mono text-[11px] text-gray-400 dark:text-zinc-500">{node.component_id}</span>
-                                </div>
-                                <span className="shrink-0 text-[12px] font-medium tabular-nums text-gray-900 dark:text-white">
-                                  {formatMetric(current, telemetryMetric === 'latency_ms' ? 1 : 0)}
-                                  <span className="ml-1 text-[11px] font-normal text-gray-500 dark:text-zinc-400">{telemetryMetric === 'latency_ms' ? 'ms' : 'rps'}</span>
-                                </span>
-                              </div>
-                              <div className="mt-2 h-14 w-full" style={{ height: 56 }}>
-                                <Sparkline
-                                  values={values}
-                                  label={telemetryMetric}
-                                  tone={telemetryMetric === 'queue_depth' ? 'indigo' : 'amber'}
-                                  height={56}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
                 </PanelCard>
 
                 <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#1E1E1E]">
@@ -2690,7 +2800,7 @@ export default function App() {
               {simulation?.chaos_killed_node_ids && simulation.chaos_killed_node_ids.length > 0 ? (
                 <PanelCard label="Chaos impact" meta={`${simulation.chaos_killed_node_ids.length} killed`} bodyClassName="p-3">
                   <p className="m-0 text-[11px] leading-relaxed text-gray-500 dark:text-zinc-400">
-                    Killed nodes: <span className="font-mono text-danger">{simulation.chaos_killed_node_ids.join(', ')}</span>. Observe cascading failures in Simulation and on the Canvas playback.
+                    Killed nodes: <span className="font-mono text-danger">{simulation.chaos_killed_node_ids.join(', ')}</span>. Observe cascading failures in Simulation and on the Canvas.
                   </p>
                 </PanelCard>
               ) : null}

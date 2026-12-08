@@ -174,7 +174,9 @@ export async function sendAssistant(request: AssistantRequest): Promise<Assistan
     body: JSON.stringify(normalizeAssistantRequest(request)),
   });
   if (!response.ok) throw await readError(response);
-  const raw = await response.text();
+  const raw = typeof (response as any).text === 'function'
+    ? await response.text()
+    : JSON.stringify(await response.json());
   let parsed: AssistantResponse & { nodes?: unknown; edges?: unknown };
   try {
     parsed = JSON.parse(raw) as AssistantResponse & { nodes?: unknown; edges?: unknown };

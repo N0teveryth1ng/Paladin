@@ -11,7 +11,6 @@ import {
   LayoutTemplate,
   Maximize2,
   Moon,
-  MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   Redo2,
@@ -54,9 +53,9 @@ const ICONS: Record<ToolIconName, LucideIcon> = {
   reset: RotateCcw,
 };
 
-function ToolIcon({ name }: { name: ToolIconName }) {
+function ToolIcon({ name, className }: { name: ToolIconName; className?: string }) {
   const Icon = ICONS[name];
-  return <Icon className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />;
+  return <Icon className={cn('h-4 w-4', className)} strokeWidth={1.8} aria-hidden="true" />;
 }
 
 export function Toolbar({
@@ -118,7 +117,6 @@ export function Toolbar({
   const [copied, setCopied] = useState(false);
   const [copiedImage, setCopiedImage] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
   const exportButton = useRef<HTMLButtonElement>(null);
   const exportMenu = useRef<HTMLDivElement>(null);
 
@@ -162,9 +160,14 @@ export function Toolbar({
     };
   })();
 
+  void onUndo;
+  void onRedo;
+  void canUndo;
+  void canRedo;
+  void onTemplates;
+
   const isPalette = variant === 'palette';
-  const paletteCols = collapsed ? 'grid-cols-1' : 'grid-cols-2';
-  const paletteSquareClass = 'h-8 w-8 rounded-md border border-transparent p-0 text-gray-600 transition-colors hover:border-gray-200 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400/50 focus-visible:ring-offset-0 dark:text-zinc-300 dark:hover:border-white/10 dark:hover:bg-[#2A2A2A] dark:hover:text-white';
+  const paletteSquareClass = 'h-9 w-9 rounded-md border border-transparent p-0 text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400/50 focus-visible:ring-offset-0 dark:text-zinc-300 dark:hover:bg-[#2A2A2A] dark:hover:text-white';
   const microButtonClass = 'h-6 w-6 rounded-md p-0 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400/50 focus-visible:ring-offset-0 dark:text-zinc-400 dark:hover:bg-[#2A2A2A] dark:hover:text-white';
 
   const toolButton = (name: ToolIconName, testId: string, label: string, onClick?: () => void, disabled = false) => (
@@ -179,7 +182,7 @@ export function Toolbar({
       aria-label={label}
       className={cn(isPalette && paletteSquareClass)}
     >
-      <ToolIcon name={name} />
+      <ToolIcon name={name} className={isPalette ? 'h-5 w-5' : undefined} />
     </Button>
   );
 
@@ -222,7 +225,7 @@ export function Toolbar({
         aria-label="Export or save"
         className={cn(isPalette && paletteSquareClass, exportOpen && 'bg-active text-fg')}
       >
-        <ToolIcon name="export" />
+        <ToolIcon name="export" className={isPalette ? 'h-5 w-5' : undefined} />
       </Button>
       {exportMenuDropdown}
     </>
@@ -288,52 +291,22 @@ export function Toolbar({
                     : <Sun className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />}
                 </Button>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => setMoreOpen((open) => !open)}
-                aria-expanded={moreOpen}
-                data-testid="more-tools-button"
-                aria-label="More tools"
-                title="More tools"
-                className={cn(microButtonClass, collapsed && 'hidden')}
-              >
-                <MoreHorizontal className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
-              </Button>
             </div>
           </div>
 
           <nav className="flex flex-col gap-2" aria-label="Canvas tools">
-            <div className={cn('grid gap-1', collapsed ? 'grid-cols-1' : 'grid-cols-4')} data-testid="palette-primary-grid">
-              <div className={cn('contents', paletteCols)} role="group" aria-label="File">
-                {onNew ? toolButton('new', 'new-design', 'New design', onNew) : null}
-                {onOpen ? toolButton('open', 'open-design', 'Open saved design', onOpen) : null}
-                {onSave ? toolButton('save', 'quick-save', 'Save', onSave) : null}
-              </div>
-              <div className={cn('contents', paletteCols)} role="group" aria-label="Edit">
-                {onUndo ? toolButton('undo', 'undo-button', 'Undo', onUndo, !canUndo) : null}
-                {onRedo ? toolButton('redo', 'redo-button', 'Redo', onRedo, !canRedo) : null}
-              </div>
-              <div className={cn('contents', paletteCols)} role="group" aria-label="Design">
-                {onTemplates ? toolButton('template', 'templates-button', 'Templates', onTemplates) : null}
-                {onImportSource ? toolButton('import', 'import-source-button', 'Import source', onImportSource) : null}
-              </div>
-              <div className={cn('contents', paletteCols)} role="group" aria-label="View and export">
-                {exportButtonEl}
-                <div
-                  hidden={!moreOpen}
-                  className={cn('col-span-4 grid grid-cols-4 gap-1', !moreOpen && 'hidden')}
-                  data-testid="more-tools-panel"
-                >
-                  {toolButton('fit', 'fit-button', 'Fit canvas', onFit)}
-                  {onReview ? toolButton('review', 'review-button', 'Review architecture', onReview) : null}
-                  {onCheckpoint ? toolButton('check', 'checkpoint-button', 'Save checkpoint', onCheckpoint) : null}
-                  {onReset ? toolButton('reset', 'reset-canvas-button', 'Reload last valid state', onReset) : null}
-                  {onCopy ? toolButton(copied ? 'check' : 'copy', 'copy-diagram', copied ? 'Copied' : 'Copy as Mermaid', () => void copyDiagram()) : null}
-                  {onCopyImage ? toolButton(copiedImage ? 'check' : 'image', 'copy-image', copiedImage ? 'Copied' : 'Copy as image', () => void copyImage()) : null}
-                </div>
-              </div>
+            <div className={cn('grid gap-4', collapsed ? 'grid-cols-1' : 'grid-cols-4')} data-testid="palette-primary-grid">
+              {onNew ? toolButton('new', 'new-design', 'New design', onNew) : null}
+              {onOpen ? toolButton('open', 'open-design', 'Open saved design', onOpen) : null}
+              {onSave ? toolButton('save', 'quick-save', 'Save', onSave) : null}
+              {onImportSource ? toolButton('import', 'import-source-button', 'Import source', onImportSource) : null}
+              {toolButton('fit', 'fit-button', 'Fit canvas', onFit)}
+              {exportButtonEl}
+              {onReview ? toolButton('review', 'review-button', 'Review architecture', onReview) : null}
+              {onCheckpoint ? toolButton('check', 'checkpoint-button', 'Save checkpoint', onCheckpoint) : null}
+              {onReset ? toolButton('reset', 'reset-canvas-button', 'Reload last valid state', onReset) : null}
+              {onCopy ? toolButton(copied ? 'check' : 'copy', 'copy-diagram', copied ? 'Copied' : 'Copy as Mermaid', () => void copyDiagram()) : null}
+              {onCopyImage ? toolButton(copiedImage ? 'check' : 'image', 'copy-image', copiedImage ? 'Copied' : 'Copy as image', () => void copyImage()) : null}
             </div>
           </nav>
 
@@ -367,12 +340,7 @@ export function Toolbar({
             {onNew ? toolButton('new', 'new-design', 'New design', onNew) : null}
             {onOpen ? toolButton('open', 'open-design', 'Open saved design', onOpen) : null}
           </div>
-          <div className="flex shrink-0 items-center gap-0.5 border-l border-line pl-1.5" role="group" aria-label="Edit">
-            {onUndo ? toolButton('undo', 'undo-button', 'Undo', onUndo, !canUndo) : null}
-            {onRedo ? toolButton('redo', 'redo-button', 'Redo', onRedo, !canRedo) : null}
-          </div>
           <div className="flex shrink-0 items-center gap-0.5 border-l border-line pl-1.5" role="group" aria-label="Design">
-            {onTemplates ? toolButton('template', 'templates-button', 'Templates', onTemplates) : null}
             {onImportSource ? toolButton('import', 'import-source-button', 'Import source', onImportSource) : null}
             {onReview ? toolButton('review', 'review-button', 'Review architecture', onReview) : null}
           </div>
