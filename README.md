@@ -7,7 +7,7 @@ Built for that one problem and nothing else.
 Source of truth: `AI-Native System Design Whiteboard Refined Scope and Core Direction.pdf` (v1.2).
 
 
-# Arch
+# System Design (Arch)
  Light Mode:
  <img width="7106" height="2616" alt="image" src="https://github.com/user-attachments/assets/286d9afc-5f00-4ab8-9cd7-1a230fdb5561" />
  
