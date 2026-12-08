@@ -6,6 +6,13 @@ Built for that one problem and nothing else.
 
 Source of truth: `AI-Native System Design Whiteboard Refined Scope and Core Direction.pdf` (v1.2).
 
+
+# Arch
+<img width="7106" height="2616" alt="image" src="https://github.com/user-attachments/assets/5a753b88-dcb8-4f34-a74c-9906192dc84b" />
+
+
+
+
 ## Core pipeline
 
 ```
